@@ -10,7 +10,9 @@ import 'effects.dart';
 import 'fighter.dart';
 import 'hazards.dart';
 import 'progression.dart';
+import 'sound_controller.dart';
 import 'stage_config.dart';
+import 'telemetry.dart';
 
 enum StagePhase { fighting, advancing }
 
@@ -70,10 +72,15 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     this.startStage = 1,
     this.equippedScrolls = const [TechniqueScroll.ironPalm],
     this.cosmetic = GiCosmetic.classicWhite,
+    SoundController? sound,
+    GameTelemetry? telemetry,
     this.onStageCleared,
     this.onCampaignVictory,
     this.onTowerFloorCleared,
-  }) : super(
+    this.onParryLanded,
+  }) : sound = sound ?? SoundController(headless: true),
+       telemetry = telemetry ?? GameTelemetry(),
+       super(
          camera: CameraComponent.withFixedResolution(width: 820, height: 420),
        );
 
@@ -88,9 +95,12 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   final int startStage;
   final List<TechniqueScroll> equippedScrolls;
   final GiCosmetic cosmetic;
+  final SoundController sound;
+  final GameTelemetry telemetry;
   final void Function(int stage, int kiEarned)? onStageCleared;
   final void Function(int kiEarned)? onCampaignVictory;
   final void Function(int floor, int kiEarned)? onTowerFloorCleared;
+  final VoidCallback? onParryLanded;
 
   late FighterComponent player;
   late FighterComponent enemy;
@@ -308,6 +318,11 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     _targetZoom = 1.0;
     camera.viewfinder.zoom = 1.0;
     camera.viewfinder.position = Vector2(arenaWidth / 2, arenaHeight / 2);
+    telemetry.track('stage_start', {
+      'mode': mode.name,
+      'stage': stage,
+      'enemy': _stageConfig.enemyName,
+    });
     _publishHud();
   }
 
@@ -358,6 +373,8 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         'RESPECT +20% KI',
         const Color(0xFFF4D35E),
       );
+      sound.play(SfxEvent.bow);
+      telemetry.track('bow_respect', {'stage': currentStage});
       HapticFeedback.lightImpact();
     }
     _publishHud();
@@ -365,17 +382,20 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   void punch() {
     if (gameOver || victory) return;
+    if (!player.isBusy && player.isAlive) sound.play(SfxEvent.swoosh, volume: 0.45);
     player.startPunch();
   }
 
   void kick() {
     if (gameOver || victory) return;
+    if (!player.isBusy && player.isAlive) sound.play(SfxEvent.swoosh, volume: 0.55);
     player.startKick();
   }
 
   void sweep() {
     if (gameOver || victory) return;
     _advanceTutorial(2);
+    if (!player.isBusy && player.isAlive) sound.play(SfxEvent.swoosh, volume: 0.5);
     player.startSweep();
   }
 
@@ -491,14 +511,18 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         if (mode == GameMode.endlessTower) {
           final reward = 30 + (currentStage * 5);
           _sessionKiEarned += reward;
+          telemetry.track('tower_floor_clear', {'floor': currentStage});
           onTowerFloorCleared?.call(currentStage, reward);
         } else if (currentStage < totalStages) {
           final reward = 45 + (currentStage * 10);
           _sessionKiEarned += reward;
+          telemetry.track('stage_clear', {'stage': currentStage});
           onStageCleared?.call(currentStage, reward);
         } else {
           const reward = 150;
           _sessionKiEarned += reward;
+          sound.play(SfxEvent.victory);
+          telemetry.track('campaign_victory');
           onCampaignVictory?.call(reward);
         }
       }
@@ -551,6 +575,11 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
     if (!player.isAlive) {
       gameOver = true;
+      sound.play(SfxEvent.heavyHit);
+      telemetry.track('stage_fail', {
+        'mode': mode.name,
+        'stage': currentStage,
+      });
       _triggerHitStop(0.11);
       _triggerShake(9.0, 0.26);
       HapticFeedback.heavyImpact();
@@ -570,6 +599,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         gateX: gateX,
         floorY: floorY,
         onSlam: () {
+          sound.play(SfxEvent.gateSlam);
           _triggerShake(5.5, 0.16);
           HapticFeedback.mediumImpact();
           world.add(
@@ -684,6 +714,8 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       case HawkOutcome.none:
         break;
       case HawkOutcome.deflected:
+        sound.play(SfxEvent.hit);
+        telemetry.track('hawk_deflected', {'stage': currentStage});
         _triggerHitStop(0.06);
         _triggerShake(4.5, 0.14);
         HapticFeedback.mediumImpact();
@@ -701,6 +733,9 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
           const Color(0xFFF4D35E),
         );
       case HawkOutcome.parried:
+        sound.play(SfxEvent.parry);
+        telemetry.track('parry_landed', {'source': 'hawk'});
+        onParryLanded?.call();
         _triggerHitStop(0.09);
         _triggerShake(6.5, 0.18);
         _targetZoom = 1.06;
@@ -724,6 +759,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
           const Color(0xFF90E0EF),
         );
       case HawkOutcome.hitPlayer:
+        sound.play(SfxEvent.hit);
         _comboCount = 0;
         _triggerHitStop(0.07);
         _triggerShake(6.0, 0.16);
@@ -849,6 +885,11 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     switch (outcome) {
       case HitOutcome.parried:
         attacker.onAttackParried(knockbackDir: -knockbackDir);
+        sound.play(SfxEvent.parry);
+        if (defender.isPlayer) {
+          telemetry.track('parry_landed', {'stage': currentStage});
+          onParryLanded?.call();
+        }
         _triggerHitStop(0.10);
         _triggerShake(7.5, 0.20);
         _targetZoom = 1.07;
@@ -877,6 +918,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
 
       case HitOutcome.guardBroken:
+        sound.play(SfxEvent.guardBreak);
         _triggerHitStop(0.11);
         _triggerShake(8.5, 0.22);
         HapticFeedback.heavyImpact();
@@ -903,6 +945,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
 
       case HitOutcome.blocked:
+        sound.play(SfxEvent.block, volume: 0.7);
         _triggerHitStop(0.03);
         _triggerShake(2.5, 0.08);
         HapticFeedback.lightImpact();
@@ -918,6 +961,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
 
       case HitOutcome.counterHit:
+        sound.play(SfxEvent.heavyHit);
         if (attacker.isPlayer) {
           _comboCount += 1;
           _comboResetTimer = 2.2;
@@ -953,6 +997,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
             attacker.action == FighterAction.kick ||
             attacker.action == FighterAction.flyingKick ||
             attacker.action == FighterAction.sweep;
+        sound.play(isHeavy || !defender.isAlive ? SfxEvent.heavyHit : SfxEvent.hit);
         _triggerHitStop(defender.isAlive ? (isHeavy ? 0.065 : 0.045) : 0.12);
         _triggerShake(
           defender.isAlive ? (isHeavy ? 5.5 : 3.5) : 10.0,

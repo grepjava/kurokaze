@@ -43,7 +43,7 @@ class DojoHubScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _HubHeader(progress: progress),
+                        _HubHeader(store: store, progress: progress),
                         const SizedBox(height: 16),
                         _CampaignCard(
                           progress: progress,
@@ -72,8 +72,9 @@ class DojoHubScreen extends StatelessWidget {
 }
 
 class _HubHeader extends StatelessWidget {
-  const _HubHeader({required this.progress});
+  const _HubHeader({required this.store, required this.progress});
 
+  final ProgressStore store;
   final PlayerProgress progress;
 
   @override
@@ -125,6 +126,21 @@ class _HubHeader extends StatelessWidget {
               label: 'TOWER',
               value: 'F${progress.bestTowerFloor}',
               accent: const Color(0xFF4CC9F0),
+            ),
+            _StatChip(
+              label: 'PARRIES',
+              value: '${progress.totalParries}',
+              accent: const Color(0xFF52B788),
+            ),
+            GestureDetector(
+              onTap: store.toggleSound,
+              child: _StatChip(
+                label: 'SFX',
+                value: progress.soundEnabled ? 'ON' : 'OFF',
+                accent: progress.soundEnabled
+                    ? const Color(0xFFF4D35E)
+                    : Colors.white38,
+              ),
             ),
           ],
         ),

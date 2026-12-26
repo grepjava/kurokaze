@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kurokaze/game/fighter.dart';
 import 'package:kurokaze/game/hazards.dart';
 import 'package:kurokaze/game/progression.dart';
+import 'package:kurokaze/game/sound_controller.dart';
 import 'package:kurokaze/game/stage_config.dart';
+import 'package:kurokaze/game/telemetry.dart';
 import 'package:kurokaze/main.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -250,6 +252,46 @@ void main() {
       expect(floor6.stageName, 'TOWER FLOOR 6');
       expect(floor6.enemyMaxHealth, greaterThan(floor1.enemyMaxHealth));
       expect(floor6.enemyName, contains('+1'));
+    });
+  });
+
+  group('Phase 5 audio, telemetry and soft-launch readiness', () {
+    test('SoundController respects mute state safely in headless mode', () async {
+      final sound = SoundController(enabled: true, headless: true);
+      expect(sound.enabled, isTrue);
+      await sound.play(SfxEvent.parry);
+      sound.setEnabled(false);
+      expect(sound.enabled, isFalse);
+      await sound.play(SfxEvent.hit);
+      await sound.dispose();
+    });
+
+    test('GameTelemetry records funnel events and counts', () {
+      final captured = <String>[];
+      final telemetry = GameTelemetry(onEvent: (e) => captured.add(e.name));
+      telemetry.track('stage_start', {'stage': 1});
+      telemetry.track('parry_landed', {'stage': 1});
+      telemetry.track('parry_landed', {'stage': 1});
+      telemetry.track('stage_clear', {'stage': 1});
+
+      expect(telemetry.count('parry_landed'), 2);
+      expect(telemetry.count('stage_clear'), 1);
+      expect(captured, [
+        'stage_start',
+        'parry_landed',
+        'parry_landed',
+        'stage_clear',
+      ]);
+    });
+
+    test('ProgressStore toggles sound and tracks total parries', () async {
+      final store = ProgressStore();
+      expect(store.progress.soundEnabled, isTrue);
+      await store.toggleSound();
+      expect(store.progress.soundEnabled, isFalse);
+      await store.recordParry();
+      await store.recordParry();
+      expect(store.progress.totalParries, 2);
     });
   });
 }

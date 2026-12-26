@@ -115,6 +115,8 @@ class PlayerProgress {
     this.equippedScrolls = const [TechniqueScroll.ironPalm],
     this.unlockedCosmetics = const {GiCosmetic.classicWhite},
     this.equippedCosmetic = GiCosmetic.classicWhite,
+    this.soundEnabled = true,
+    this.totalParries = 0,
   });
 
   static const int maxEquippedScrolls = 2;
@@ -127,6 +129,8 @@ class PlayerProgress {
   final List<TechniqueScroll> equippedScrolls;
   final Set<GiCosmetic> unlockedCosmetics;
   final GiCosmetic equippedCosmetic;
+  final bool soundEnabled;
+  final int totalParries;
 
   PlayerProgress copyWith({
     int? highestUnlockedStage,
@@ -137,6 +141,8 @@ class PlayerProgress {
     List<TechniqueScroll>? equippedScrolls,
     Set<GiCosmetic>? unlockedCosmetics,
     GiCosmetic? equippedCosmetic,
+    bool? soundEnabled,
+    int? totalParries,
   }) {
     return PlayerProgress(
       highestUnlockedStage: highestUnlockedStage ?? this.highestUnlockedStage,
@@ -147,6 +153,8 @@ class PlayerProgress {
       equippedScrolls: equippedScrolls ?? this.equippedScrolls,
       unlockedCosmetics: unlockedCosmetics ?? this.unlockedCosmetics,
       equippedCosmetic: equippedCosmetic ?? this.equippedCosmetic,
+      soundEnabled: soundEnabled ?? this.soundEnabled,
+      totalParries: totalParries ?? this.totalParries,
     );
   }
 
@@ -159,6 +167,8 @@ class PlayerProgress {
     'equippedScrolls': equippedScrolls.map((s) => s.id).toList(),
     'unlockedCosmetics': unlockedCosmetics.map((c) => c.id).toList(),
     'equippedCosmetic': equippedCosmetic.id,
+    'soundEnabled': soundEnabled,
+    'totalParries': totalParries,
   };
 
   factory PlayerProgress.fromJson(Map<String, dynamic> json) {
@@ -216,6 +226,13 @@ class PlayerProgress {
       equippedCosmetic: unlockedCosmetics.contains(equippedCosmetic)
           ? equippedCosmetic
           : GiCosmetic.classicWhite,
+      soundEnabled: json['soundEnabled'] is bool
+          ? json['soundEnabled'] as bool
+          : true,
+      totalParries: ((json['totalParries'] as num?)?.toInt() ?? 0).clamp(
+        0,
+        999999,
+      ),
     );
   }
 }
@@ -351,6 +368,16 @@ class ProgressStore extends ChangeNotifier {
   Future<void> equipCosmetic(GiCosmetic cosmetic) async {
     if (!_progress.unlockedCosmetics.contains(cosmetic)) return;
     _progress = _progress.copyWith(equippedCosmetic: cosmetic);
+    await _persist();
+  }
+
+  Future<void> toggleSound() async {
+    _progress = _progress.copyWith(soundEnabled: !_progress.soundEnabled);
+    await _persist();
+  }
+
+  Future<void> recordParry() async {
+    _progress = _progress.copyWith(totalParries: _progress.totalParries + 1);
     await _persist();
   }
 }

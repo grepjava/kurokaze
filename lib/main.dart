@@ -1,13 +1,26 @@
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'game/fighter.dart';
 import 'game/kurokaze_game.dart';
 import 'game/progression.dart';
+import 'game/sound_controller.dart';
+import 'game/telemetry.dart';
 import 'ui/dojo_hub.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
   final store = await ProgressStore.load();
   runApp(KurokazeApp(store: store));
 }
@@ -99,23 +112,42 @@ class KurokazeScreen extends StatefulWidget {
 
 class _KurokazeScreenState extends State<KurokazeScreen> {
   late final KurokazeGame _game;
+  late final SoundController _sound;
+  final GameTelemetry _telemetry = GameTelemetry();
 
   @override
   void initState() {
     super.initState();
     final progress = widget.store.progress;
+    _sound = SoundController(enabled: progress.soundEnabled);
     _game = KurokazeGame(
       mode: widget.mode,
       startStage: widget.startStage,
       equippedScrolls: progress.equippedScrolls,
       cosmetic: progress.equippedCosmetic,
+      sound: _sound,
+      telemetry: _telemetry,
       onStageCleared: (stage, ki) =>
           widget.store.recordCampaignStageCleared(stage, kiReward: ki),
       onCampaignVictory: (ki) =>
           widget.store.recordCampaignVictory(kiReward: ki),
       onTowerFloorCleared: (floor, ki) =>
           widget.store.recordTowerFloorCleared(floor, kiReward: ki),
+      onParryLanded: () => widget.store.recordParry(),
     );
+  }
+
+  @override
+  void dispose() {
+    _sound.dispose();
+    super.dispose();
+  }
+
+  void _toggleSound() {
+    widget.store.toggleSound();
+    setState(() {
+      _sound.setEnabled(widget.store.progress.soundEnabled);
+    });
   }
 
   @override
@@ -136,7 +168,12 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
           SafeArea(
             child: Column(
               children: [
-                _TopHud(game: _game, onExitToHub: widget.onExitToHub),
+                _TopHud(
+                  game: _game,
+                  soundEnabled: widget.store.progress.soundEnabled,
+                  onToggleSound: _toggleSound,
+                  onExitToHub: widget.onExitToHub,
+                ),
                 _PhaseBanner(game: _game),
                 _TutorialBanner(game: _game),
                 Expanded(
@@ -157,9 +194,16 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
 }
 
 class _TopHud extends StatelessWidget {
-  const _TopHud({required this.game, this.onExitToHub});
+  const _TopHud({
+    required this.game,
+    required this.soundEnabled,
+    required this.onToggleSound,
+    this.onExitToHub,
+  });
 
   final KurokazeGame game;
+  final bool soundEnabled;
+  final VoidCallback onToggleSound;
   final VoidCallback? onExitToHub;
 
   @override
@@ -207,8 +251,37 @@ class _TopHud extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
               ],
+              GestureDetector(
+                onTap: onToggleSound,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: soundEnabled
+                          ? const Color(0xFFF4D35E).withValues(alpha: 0.5)
+                          : Colors.white24,
+                    ),
+                  ),
+                  child: Text(
+                    soundEnabled ? 'SFX' : 'MUTE',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: soundEnabled
+                          ? const Color(0xFFF4D35E)
+                          : Colors.white38,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: _FighterVitals(
                   label: state.respectBonus ? 'KUROKAZE • +KI' : 'KUROKAZE',
