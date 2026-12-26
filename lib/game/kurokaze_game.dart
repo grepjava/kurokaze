@@ -304,6 +304,9 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       damageMultiplier: _stageConfig.enemyDamageMultiplier,
       hasSpear: _stageConfig.isSpearman,
       isArmored: _stageConfig.isArmored,
+      hasConicalHat: _stageConfig.archetype == EnemyArchetype.spearman,
+      hasShinobiMask: _stageConfig.archetype == EnemyArchetype.assassin,
+      hasWarlordHelm: _stageConfig.archetype == EnemyArchetype.warlord,
     )..facingRight = false;
 
     world.addAll([player, enemy]);
