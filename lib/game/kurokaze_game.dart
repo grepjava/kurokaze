@@ -71,6 +71,7 @@ class KurokazeHudState {
 class KurokazeGame extends FlameGame with KeyboardEvents {
   KurokazeGame({
     this.mode = GameMode.campaign,
+    this.difficulty = Difficulty.normal,
     this.startStage = 1,
     this.equippedScrolls = const [TechniqueScroll.ironPalm],
     this.cosmetic = GiCosmetic.classicWhite,
@@ -94,6 +95,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   static const double arenaRight = 760;
 
   final GameMode mode;
+  final Difficulty difficulty;
   final int startStage;
   final List<TechniqueScroll> equippedScrolls;
   final GiCosmetic cosmetic;
@@ -121,8 +123,9 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   bool _leftHeld = false;
   bool _rightHeld = false;
-  double _enemyAiCooldown = 0.65;
+  double _enemyAiCooldown = 0.95;
   double _enemyGuardTimer = 0;
+  double _enemyPauseTimer = 0;
   double _stageTransitionTimer = 0;
 
   // Combat feel ("juice") state
@@ -256,7 +259,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
     final previousHealth = resetPlayerHealth
         ? 100.0
-        : (player.health + 15).clamp(0.0, 100.0);
+        : (player.health + 25).clamp(0.0, 100.0);
 
     world.removeAll(world.children.toList());
     world.add(_FortressBackdrop(config: _stageConfig));
@@ -275,6 +278,9 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       TechniqueScroll.dragonSweep,
     );
 
+    final isMaster = difficulty == Difficulty.master;
+    final baseParry = isMaster ? 0.22 : FighterComponent.parryWindowSeconds;
+
     player = FighterComponent(
       isPlayer: true,
       giColor: cosmetic.giColor,
@@ -289,7 +295,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       sweepDamageMultiplier: hasDragonSweep ? 1.25 : 1.0,
       postureDamageMultiplier: hasIronPalm ? 1.25 : 1.0,
       sweepPostureRestore: hasDragonSweep ? 10.0 : 0.0,
-      parryWindow: hasShadowStep ? 0.25 : FighterComponent.parryWindowSeconds,
+      parryWindow: hasShadowStep ? baseParry + 0.06 : baseParry,
     )..health = previousHealth;
 
     enemy = FighterComponent(
@@ -301,7 +307,8 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       maxPosture: _stageConfig.enemyMaxPosture,
       reachBonus: _stageConfig.enemyReachBonus,
       speedMultiplier: _stageConfig.enemySpeedMultiplier,
-      damageMultiplier: _stageConfig.enemyDamageMultiplier,
+      damageMultiplier:
+          _stageConfig.enemyDamageMultiplier * (isMaster ? 1.22 : 1.0),
       hasSpear: _stageConfig.isSpearman,
       isArmored: _stageConfig.isArmored,
       hasConicalHat: _stageConfig.archetype == EnemyArchetype.spearman,
@@ -310,8 +317,9 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     )..facingRight = false;
 
     world.addAll([player, enemy]);
-    _enemyAiCooldown = 0.85;
+    _enemyAiCooldown = isMaster ? 0.80 : 1.15;
     _enemyGuardTimer = 0;
+    _enemyPauseTimer = 0.6;
     _hawkSpawnTimer = _stageConfig.hasHawkHazard
         ? (stage == totalStages ? 3.8 : 4.8)
         : 0;
@@ -562,12 +570,12 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     // Classic Karateka health regen when standing back and not engaged
     final dist = (enemy.position.x - player.position.x).abs();
     final canRegen =
-        dist > 145 &&
+        dist > 115 &&
         player.action == FighterAction.idle &&
         player.health < player.maxHealth;
     player.isRegenerating = canRegen;
     if (canRegen) {
-      player.health = (player.health + 4 * dt).clamp(0, player.maxHealth);
+      player.health = (player.health + 6 * dt).clamp(0, player.maxHealth);
     }
 
     // Enemy AI
@@ -759,7 +767,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
         _spawnCallout(
           Vector2(player.position.x, floorY - 124),
-          'HAWK PARRIED! +6 HP',
+          'HAWK PARRIED! +8 HP',
           const Color(0xFFF4D35E),
         );
       case HawkOutcome.dodged:
@@ -803,6 +811,12 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       return;
     }
 
+    if (_enemyPauseTimer > 0) {
+      _enemyPauseTimer -= dt;
+      enemy.moveDirection = 0;
+      return;
+    }
+
     _enemyAiCooldown -= dt;
     final dirToPlayer = player.position.x < enemy.position.x ? -1.0 : 1.0;
 
@@ -829,7 +843,10 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     } else {
       enemy.moveDirection = 0;
       if (_enemyAiCooldown <= 0) {
-        _enemyAiCooldown = _stageConfig.aiCooldownBase;
+        final isMaster = difficulty == Difficulty.master;
+        _enemyAiCooldown = _stageConfig.aiCooldownBase * (isMaster ? 0.78 : 1.0);
+        // Brief breathing-room pause after striking so players can step back & regen
+        _enemyPauseTimer = isMaster ? 0.22 : 0.55;
         final roll = _rng.nextDouble();
         if ((player.action == FighterAction.guard ||
                 roll < _stageConfig.sweepChance) &&
@@ -923,7 +940,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
         _spawnCallout(
           Vector2(defender.position.x, floorY - 122),
-          defender.isPlayer ? 'PARRY! +6 HP' : 'PARRY!',
+          defender.isPlayer ? 'PARRY! +8 HP' : 'PARRY!',
           const Color(0xFFF4D35E),
         );
 

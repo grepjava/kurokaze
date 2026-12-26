@@ -7,6 +7,8 @@ import 'stage_config.dart';
 
 enum GameMode { campaign, endlessTower }
 
+enum Difficulty { normal, master }
+
 enum TechniqueScroll {
   ironPalm(
     id: 'iron_palm',
@@ -117,6 +119,7 @@ class PlayerProgress {
     this.equippedCosmetic = GiCosmetic.classicWhite,
     this.soundEnabled = true,
     this.totalParries = 0,
+    this.difficulty = Difficulty.normal,
   });
 
   static const int maxEquippedScrolls = 2;
@@ -131,6 +134,7 @@ class PlayerProgress {
   final GiCosmetic equippedCosmetic;
   final bool soundEnabled;
   final int totalParries;
+  final Difficulty difficulty;
 
   PlayerProgress copyWith({
     int? highestUnlockedStage,
@@ -143,6 +147,7 @@ class PlayerProgress {
     GiCosmetic? equippedCosmetic,
     bool? soundEnabled,
     int? totalParries,
+    Difficulty? difficulty,
   }) {
     return PlayerProgress(
       highestUnlockedStage: highestUnlockedStage ?? this.highestUnlockedStage,
@@ -155,6 +160,7 @@ class PlayerProgress {
       equippedCosmetic: equippedCosmetic ?? this.equippedCosmetic,
       soundEnabled: soundEnabled ?? this.soundEnabled,
       totalParries: totalParries ?? this.totalParries,
+      difficulty: difficulty ?? this.difficulty,
     );
   }
 
@@ -169,6 +175,7 @@ class PlayerProgress {
     'equippedCosmetic': equippedCosmetic.id,
     'soundEnabled': soundEnabled,
     'totalParries': totalParries,
+    'difficulty': difficulty.name,
   };
 
   factory PlayerProgress.fromJson(Map<String, dynamic> json) {
@@ -233,6 +240,9 @@ class PlayerProgress {
         0,
         999999,
       ),
+      difficulty: json['difficulty'] == Difficulty.master.name
+          ? Difficulty.master
+          : Difficulty.normal,
     );
   }
 }
@@ -378,6 +388,14 @@ class ProgressStore extends ChangeNotifier {
 
   Future<void> recordParry() async {
     _progress = _progress.copyWith(totalParries: _progress.totalParries + 1);
+    await _persist();
+  }
+
+  Future<void> toggleDifficulty() async {
+    final next = _progress.difficulty == Difficulty.normal
+        ? Difficulty.master
+        : Difficulty.normal;
+    _progress = _progress.copyWith(difficulty: next);
     await _persist();
   }
 }

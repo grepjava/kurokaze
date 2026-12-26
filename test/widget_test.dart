@@ -66,7 +66,7 @@ void main() {
       );
       expect(outcome, HitOutcome.parried);
       expect(f.posture, greaterThan(50));
-      expect(f.health, 86);
+      expect(f.health, 88);
     });
 
     test('held guard blocks mid/high strikes but loses to low sweep', () {
@@ -286,11 +286,14 @@ void main() {
       ]);
     });
 
-    test('ProgressStore toggles sound and tracks total parries', () async {
+    test('ProgressStore toggles sound, difficulty and tracks total parries', () async {
       final store = ProgressStore();
       expect(store.progress.soundEnabled, isTrue);
       await store.toggleSound();
       expect(store.progress.soundEnabled, isFalse);
+      expect(store.progress.difficulty, Difficulty.normal);
+      await store.toggleDifficulty();
+      expect(store.progress.difficulty, Difficulty.master);
       await store.recordParry();
       await store.recordParry();
       expect(store.progress.totalParries, 2);

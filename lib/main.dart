@@ -122,6 +122,7 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
     _sound = SoundController(enabled: progress.soundEnabled);
     _game = KurokazeGame(
       mode: widget.mode,
+      difficulty: progress.difficulty,
       startStage: widget.startStage,
       equippedScrolls: progress.equippedScrolls,
       cosmetic: progress.equippedCosmetic,

@@ -133,6 +133,18 @@ class _HubHeader extends StatelessWidget {
               accent: const Color(0xFF52B788),
             ),
             GestureDetector(
+              onTap: store.toggleDifficulty,
+              child: _StatChip(
+                label: 'DIFF',
+                value: progress.difficulty == Difficulty.master
+                    ? 'MASTER'
+                    : 'NORMAL',
+                accent: progress.difficulty == Difficulty.master
+                    ? const Color(0xFFE63946)
+                    : const Color(0xFF52B788),
+              ),
+            ),
+            GestureDetector(
               onTap: store.toggleSound,
               child: _StatChip(
                 label: 'SFX',

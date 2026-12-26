@@ -92,7 +92,7 @@ class FighterComponent extends PositionComponent {
   double damageMultiplier;
   bool isRegenerating = false;
 
-  static const double parryWindowSeconds = 0.20;
+  static const double parryWindowSeconds = 0.28;
 
   bool get isAlive => health > 0;
   bool get isAttacking =>
@@ -159,7 +159,7 @@ class FighterComponent extends PositionComponent {
     }
     stance = FighterStance.fighting;
     action = FighterAction.punch;
-    actionDuration = 0.26;
+    actionDuration = isPlayer ? 0.26 : 0.46;
     actionTimer = actionDuration;
     hasLandedHitThisSwing = false;
   }
@@ -173,7 +173,7 @@ class FighterComponent extends PositionComponent {
     }
     stance = FighterStance.fighting;
     action = FighterAction.kick;
-    actionDuration = 0.36;
+    actionDuration = isPlayer ? 0.36 : 0.56;
     actionTimer = actionDuration;
     hasLandedHitThisSwing = false;
   }
@@ -183,7 +183,7 @@ class FighterComponent extends PositionComponent {
     guardHeld = false;
     stance = FighterStance.fighting;
     action = FighterAction.sweep;
-    actionDuration = 0.38;
+    actionDuration = isPlayer ? 0.38 : 0.58;
     actionTimer = actionDuration;
     hasLandedHitThisSwing = false;
   }
@@ -204,7 +204,7 @@ class FighterComponent extends PositionComponent {
     actionTimer = actionDuration;
     posture = (posture + 25).clamp(0, maxPosture);
     if (isPlayer && isAlive) {
-      health = (health + 6).clamp(0, maxHealth);
+      health = (health + 8).clamp(0, maxHealth);
     }
   }
 
@@ -315,13 +315,14 @@ class FighterComponent extends PositionComponent {
 
   bool get isInWindup {
     if (!isAttacking) return false;
-    return actionProgress < 0.36;
+    return actionProgress < (isPlayer ? 0.36 : 0.46);
   }
 
   bool get isInActiveHitWindow {
     if (!isAttacking) return false;
     final p = actionProgress;
-    return p >= 0.36 && p <= 0.72;
+    final start = isPlayer ? 0.36 : 0.46;
+    return p >= start && p <= 0.76;
   }
 
   @override
