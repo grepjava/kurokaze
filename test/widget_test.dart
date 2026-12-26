@@ -54,8 +54,10 @@ void main() {
       position: Vector2(100, 340),
     );
 
-    test('timed guard parries incoming strikes and restores posture', () {
-      final f = makeFighter()..posture = 50;
+    test('timed guard parries incoming strikes and restores posture and HP', () {
+      final f = makeFighter()
+        ..health = 80
+        ..posture = 50;
       f.setGuard(true);
       final outcome = f.takeHit(
         18,
@@ -64,7 +66,7 @@ void main() {
       );
       expect(outcome, HitOutcome.parried);
       expect(f.posture, greaterThan(50));
-      expect(f.health, 100);
+      expect(f.health, 86);
     });
 
     test('held guard blocks mid/high strikes but loses to low sweep', () {

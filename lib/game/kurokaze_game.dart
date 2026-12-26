@@ -35,6 +35,7 @@ class KurokazeHudState {
     required this.comboCount,
     required this.sessionKiEarned,
     required this.respectBonus,
+    required this.isRegenerating,
     required this.canBow,
     required this.tutorialPrompt,
     required this.phasePrompt,
@@ -59,6 +60,7 @@ class KurokazeHudState {
   final int comboCount;
   final int sessionKiEarned;
   final bool respectBonus;
+  final bool isRegenerating;
   final bool canBow;
   final String? tutorialPrompt;
   final String? phasePrompt;
@@ -162,6 +164,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       comboCount: 0,
       sessionKiEarned: 0,
       respectBonus: false,
+      isRegenerating: false,
       canBow: true,
       tutorialPrompt: 'STEP 1/4: MOVE CLOSER (◀ / ▶)',
       phasePrompt: null,
@@ -555,9 +558,12 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
     // Classic Karateka health regen when standing back and not engaged
     final dist = (enemy.position.x - player.position.x).abs();
-    if (dist > 145 &&
+    final canRegen =
+        dist > 145 &&
         player.action == FighterAction.idle &&
-        player.health < player.maxHealth) {
+        player.health < player.maxHealth;
+    player.isRegenerating = canRegen;
+    if (canRegen) {
       player.health = (player.health + 4 * dt).clamp(0, player.maxHealth);
     }
 
@@ -589,6 +595,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   void _enterAdvancingPhase() {
     _stagePhase = StagePhase.advancing;
+    player.isRegenerating = false;
     _stageTransitionTimer = 0;
     _activeHawk?.removeFromParent();
     _activeHawk = null;
@@ -749,7 +756,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
         _spawnCallout(
           Vector2(player.position.x, floorY - 124),
-          'HAWK PARRIED!',
+          'HAWK PARRIED! +6 HP',
           const Color(0xFFF4D35E),
         );
       case HawkOutcome.dodged:
@@ -913,7 +920,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
         _spawnCallout(
           Vector2(defender.position.x, floorY - 122),
-          'PARRY!',
+          defender.isPlayer ? 'PARRY! +6 HP' : 'PARRY!',
           const Color(0xFFF4D35E),
         );
 
@@ -1111,6 +1118,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       comboCount: _comboCount,
       sessionKiEarned: _sessionKiEarned,
       respectBonus: _respectBonus,
+      isRegenerating: player.isRegenerating,
       canBow:
           _stagePhase == StagePhase.fighting &&
           !_hasStruckInStage &&

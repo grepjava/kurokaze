@@ -84,6 +84,7 @@ class FighterComponent extends PositionComponent {
   double _animTime = 0;
   double _hitFlashTimer = 0;
   double damageMultiplier;
+  bool isRegenerating = false;
 
   static const double parryWindowSeconds = 0.20;
 
@@ -191,11 +192,14 @@ class FighterComponent extends PositionComponent {
     hasLandedHitThisSwing = false;
   }
 
-  void onParryLanded() {
+    void onParryLanded() {
     action = FighterAction.parrySuccess;
     actionDuration = 0.16;
     actionTimer = actionDuration;
     posture = (posture + 25).clamp(0, maxPosture);
+    if (isPlayer && isAlive) {
+      health = (health + 6).clamp(0, maxHealth);
+    }
   }
 
   void onAttackParried({required double knockbackDir}) {
@@ -435,6 +439,19 @@ class FighterComponent extends PositionComponent {
     );
 
     canvas.translate(0, -jumpLift);
+
+    // Subtle green Ki-regen aura when stepping back to recover HP
+    if (isRegenerating) {
+      final pulse = 0.18 + 0.14 * math.sin(_animTime * 7.0).abs();
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(size.x / 2, size.y - 54),
+          width: 58,
+          height: 102,
+        ),
+        Paint()..color = const Color(0xFF52B788).withValues(alpha: pulse),
+      );
+    }
 
     // Subtle parry halo when in active parry timing window
     if (isParryWindowActive || action == FighterAction.parrySuccess) {

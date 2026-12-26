@@ -284,10 +284,14 @@ class _TopHud extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: _FighterVitals(
-                  label: state.respectBonus ? 'KUROKAZE • +KI' : 'KUROKAZE',
+                  label: state.isRegenerating
+                      ? 'KUROKAZE • +HP'
+                      : (state.respectBonus ? 'KUROKAZE • +KI' : 'KUROKAZE'),
                   healthValue: state.playerHealth / state.playerMaxHealth,
                   postureValue: state.playerPosture / state.playerMaxPosture,
-                  healthColor: const Color(0xFFE63946),
+                  healthColor: state.isRegenerating
+                      ? const Color(0xFF52B788)
+                      : const Color(0xFFE63946),
                 ),
               ),
               Padding(
