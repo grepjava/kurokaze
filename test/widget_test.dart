@@ -2,15 +2,27 @@ import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kurokaze/game/fighter.dart';
 import 'package:kurokaze/game/hazards.dart';
+import 'package:kurokaze/game/progression.dart';
 import 'package:kurokaze/game/stage_config.dart';
 import 'package:kurokaze/main.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('Kurokaze app renders HUD, stage title and controls', (
+  testWidgets('Dojo Hub renders progression and launches campaign arena', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const KurokazeApp());
+    final store = ProgressStore(
+      initial: const PlayerProgress(kiCoins: 150, bestTowerFloor: 4),
+    );
+    await tester.pumpWidget(KurokazeApp(store: store));
+
+    expect(find.text('FORTRESS CAMPAIGN'), findsOneWidget);
+    expect(find.text('ENDLESS TOWER'), findsOneWidget);
+    expect(find.textContaining('TECHNIQUE SCROLLS'), findsOneWidget);
+    expect(find.text('GI & HEADBAND COSMETICS'), findsOneWidget);
+
+    await tester.tap(find.text('FIGHT'));
+    await tester.pump();
 
     expect(find.text('KUROKAZE'), findsOneWidget);
     expect(find.text('GATE GUARD'), findsOneWidget);
@@ -26,6 +38,10 @@ void main() {
     await tester.tap(find.text('SKIP'));
     await tester.pump();
     expect(find.textContaining('STEP 1/4'), findsNothing);
+
+    await tester.tap(find.text('DOJO'));
+    await tester.pump();
+    expect(find.text('FORTRESS CAMPAIGN'), findsOneWidget);
   });
 
   group('FighterComponent combat rules', () {
@@ -119,25 +135,21 @@ void main() {
         return h;
       }
 
-      // Deflect with mid punch in active window
       final p1 = makePlayer()..posture = 60;
       p1.startPunch();
-      p1.update(0.14); // inside active hit window
+      p1.update(0.14);
       expect(makeActiveHawk(345).checkInteraction(p1), HawkOutcome.deflected);
       expect(p1.posture, greaterThanOrEqualTo(75));
 
-      // Parry in parry window
       final p2 = makePlayer();
       p2.setGuard(true);
       expect(makeActiveHawk(310).checkInteraction(p2), HawkOutcome.parried);
 
-      // Duck with sweep
       final p3 = makePlayer();
       p3.startSweep();
       expect(makeActiveHawk(310).checkInteraction(p3), HawkOutcome.dodged);
       expect(p3.health, 100);
 
-      // Hit undefended player
       final p4 = makePlayer();
       expect(makeActiveHawk(310).checkInteraction(p4), HawkOutcome.hitPlayer);
       expect(p4.health, lessThan(100));
@@ -156,12 +168,88 @@ void main() {
       expect(gate.checkPlayerCollision(player), isFalse);
       expect(player.health, 100);
 
-      // Advance past open duration into falling crush window
       gate.update(gate.openDuration + 0.01);
-      gate.update(0.16); // dropProgress > 0.55 while falling
+      gate.update(0.16);
       expect(gate.isCrushing, isTrue);
       expect(gate.checkPlayerCollision(player), isTrue);
       expect(player.health, lessThan(100));
+    });
+  });
+
+  group('Phase 4 progression, scrolls, cosmetics and Endless Tower', () {
+    test('ProgressStore tracks campaign milestones, tower floors and Ki coins', () async {
+      final store = ProgressStore();
+      await store.recordCampaignStageCleared(1, kiReward: 50);
+      expect(store.progress.highestUnlockedStage, 2);
+      expect(store.progress.kiCoins, 50);
+      expect(store.progress.unlockedScrolls, contains(TechniqueScroll.craneKick));
+
+      await store.recordTowerFloorCleared(7, kiReward: 65);
+      expect(store.progress.bestTowerFloor, 7);
+      expect(store.progress.kiCoins, 115);
+
+      await store.recordCampaignVictory(kiReward: 150);
+      expect(store.progress.fortressClears, 1);
+      expect(
+        store.progress.unlockedCosmetics,
+        contains(GiCosmetic.crimsonWarlord),
+      );
+    });
+
+    test('scroll unlocking and 2-scroll loadout cap work cleanly', () async {
+      final store = ProgressStore(
+        initial: const PlayerProgress(kiCoins: 500),
+      );
+      expect(await store.unlockScroll(TechniqueScroll.craneKick), isTrue);
+      expect(await store.unlockScroll(TechniqueScroll.shadowStep), isTrue);
+
+      await store.toggleEquipScroll(TechniqueScroll.craneKick);
+      expect(store.progress.equippedScrolls, [
+        TechniqueScroll.ironPalm,
+        TechniqueScroll.craneKick,
+      ]);
+
+      // Equipping a 3rd scroll replaces the oldest slot (max 2)
+      await store.toggleEquipScroll(TechniqueScroll.shadowStep);
+      expect(store.progress.equippedScrolls, [
+        TechniqueScroll.craneKick,
+        TechniqueScroll.shadowStep,
+      ]);
+    });
+
+    test('PlayerProgress JSON round-trip preserves state', () {
+      const original = PlayerProgress(
+        highestUnlockedStage: 4,
+        bestTowerFloor: 12,
+        kiCoins: 340,
+        fortressClears: 2,
+        unlockedScrolls: {
+          TechniqueScroll.ironPalm,
+          TechniqueScroll.shadowStep,
+        },
+        equippedScrolls: [TechniqueScroll.shadowStep],
+        unlockedCosmetics: {
+          GiCosmetic.classicWhite,
+          GiCosmetic.midnightRonin,
+        },
+        equippedCosmetic: GiCosmetic.midnightRonin,
+      );
+      final restored = PlayerProgress.fromJson(original.toJson());
+      expect(restored.highestUnlockedStage, 4);
+      expect(restored.bestTowerFloor, 12);
+      expect(restored.kiCoins, 340);
+      expect(restored.fortressClears, 2);
+      expect(restored.equippedScrolls, [TechniqueScroll.shadowStep]);
+      expect(restored.equippedCosmetic, GiCosmetic.midnightRonin);
+    });
+
+    test('Endless Tower scales enemy stats across tiers', () {
+      final floor1 = StageConfig.forTowerFloor(1);
+      final floor6 = StageConfig.forTowerFloor(6);
+      expect(floor1.stageName, 'TOWER FLOOR 1');
+      expect(floor6.stageName, 'TOWER FLOOR 6');
+      expect(floor6.enemyMaxHealth, greaterThan(floor1.enemyMaxHealth));
+      expect(floor6.enemyName, contains('+1'));
     });
   });
 }

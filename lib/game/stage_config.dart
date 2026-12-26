@@ -167,4 +167,42 @@ class StageConfig {
       ),
     };
   }
+
+  /// Generates an infinitely scaling encounter for Endless Tower mode.
+  static StageConfig forTowerFloor(int floor) {
+    final safeFloor = floor < 1 ? 1 : floor;
+    final templateStage = ((safeFloor - 1) % totalStages) + 1;
+    final base = forStage(templateStage);
+    final tier = (safeFloor - 1) ~/ totalStages;
+    final scale = 1.0 + tier * 0.22 + (templateStage - 1) * 0.04;
+
+    return StageConfig(
+      stage: templateStage,
+      stageName: 'TOWER FLOOR $safeFloor',
+      enemyName: tier > 0 ? '${base.enemyName} +$tier' : base.enemyName,
+      archetype: base.archetype,
+      enemyGiColor: base.enemyGiColor,
+      enemyBeltColor: base.enemyBeltColor,
+      enemyMaxHealth: (base.enemyMaxHealth * scale).roundToDouble(),
+      enemyMaxPosture: (base.enemyMaxPosture * (1.0 + tier * 0.16))
+          .roundToDouble(),
+      enemyReachBonus: base.enemyReachBonus,
+      enemySpeedMultiplier: (base.enemySpeedMultiplier + tier * 0.05).clamp(
+        0.8,
+        1.45,
+      ),
+      enemyDamageMultiplier: (base.enemyDamageMultiplier + tier * 0.12).clamp(
+        0.9,
+        2.0,
+      ),
+      aiCooldownBase: (base.aiCooldownBase - tier * 0.04).clamp(0.24, 0.7),
+      guardChance: (base.guardChance + tier * 0.04).clamp(0.02, 0.32),
+      sweepChance: (base.sweepChance + tier * 0.04).clamp(0.08, 0.45),
+      hasHawkHazard: safeFloor % 3 == 0 || safeFloor % 5 == 0,
+      hasPortcullisAfter: false,
+      skyColors: base.skyColors,
+      floorColor: base.floorColor,
+      accentColor: base.accentColor,
+    );
+  }
 }

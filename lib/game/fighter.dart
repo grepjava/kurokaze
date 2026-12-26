@@ -33,8 +33,15 @@ class FighterComponent extends PositionComponent {
     this.maxHealth = 100,
     this.maxPosture = 100,
     this.reachBonus = 0,
+    this.kickReachBonus = 0,
     this.speedMultiplier = 1.0,
     this.damageMultiplier = 1.0,
+    this.punchDamageMultiplier = 1.0,
+    this.kickDamageMultiplier = 1.0,
+    this.sweepDamageMultiplier = 1.0,
+    this.postureDamageMultiplier = 1.0,
+    this.sweepPostureRestore = 0,
+    this.parryWindow = parryWindowSeconds,
     this.hasSpear = false,
     this.isArmored = false,
   }) : health = maxHealth,
@@ -51,7 +58,14 @@ class FighterComponent extends PositionComponent {
   final double maxHealth;
   final double maxPosture;
   final double reachBonus;
+  final double kickReachBonus;
   final double speedMultiplier;
+  final double punchDamageMultiplier;
+  final double kickDamageMultiplier;
+  final double sweepDamageMultiplier;
+  final double postureDamageMultiplier;
+  final double sweepPostureRestore;
+  final double parryWindow;
   final bool hasSpear;
   final bool isArmored;
 
@@ -89,7 +103,7 @@ class FighterComponent extends PositionComponent {
       action == FighterAction.downed;
 
   bool get isParryWindowActive =>
-      action == FighterAction.guard && _guardElapsed <= parryWindowSeconds;
+      action == FighterAction.guard && _guardElapsed <= parryWindow;
 
   double get actionProgress => actionDuration > 0
       ? (1.0 - (actionTimer / actionDuration)).clamp(0.0, 1.0)
@@ -203,6 +217,7 @@ class FighterComponent extends PositionComponent {
     double damage, {
     required StrikeHeight height,
     required double knockbackDir,
+    double postureDamageMultiplier = 1.0,
   }) {
     if (!isAlive) return HitOutcome.hit;
 
@@ -216,7 +231,10 @@ class FighterComponent extends PositionComponent {
       if (height != StrikeHeight.low) {
         final chip = damage * 0.15;
         health = (health - chip).clamp(0, maxHealth);
-        posture = (posture - damage * 1.45).clamp(0, maxPosture);
+        posture = (posture - damage * 1.45 * postureDamageMultiplier).clamp(
+          0,
+          maxPosture,
+        );
         position.x += knockbackDir * 8;
         if (health <= 0) {
           action = FighterAction.downed;
@@ -263,19 +281,19 @@ class FighterComponent extends PositionComponent {
 
   double get attackReach =>
       (switch (action) {
-        FighterAction.kick => 80.0,
+        FighterAction.kick => 80.0 + kickReachBonus,
         FighterAction.sweep => 72.0,
-        FighterAction.flyingKick => 86.0,
+        FighterAction.flyingKick => 86.0 + kickReachBonus,
         _ => 62.0,
       }) +
       reachBonus;
 
   double get attackDamage =>
       (switch (action) {
-        FighterAction.kick => 18.0,
-        FighterAction.sweep => 13.0,
-        FighterAction.flyingKick => 22.0,
-        _ => 12.0,
+        FighterAction.kick => 18.0 * kickDamageMultiplier,
+        FighterAction.sweep => 13.0 * sweepDamageMultiplier,
+        FighterAction.flyingKick => 22.0 * kickDamageMultiplier,
+        _ => 12.0 * punchDamageMultiplier,
       }) *
       damageMultiplier;
 

@@ -3,13 +3,59 @@ import 'package:material_ui/material_ui.dart';
 
 import 'game/fighter.dart';
 import 'game/kurokaze_game.dart';
+import 'game/progression.dart';
+import 'ui/dojo_hub.dart';
 
-void main() {
-  runApp(const KurokazeApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = await ProgressStore.load();
+  runApp(KurokazeApp(store: store));
 }
 
-class KurokazeApp extends StatelessWidget {
-  const KurokazeApp({super.key});
+class KurokazeApp extends StatefulWidget {
+  const KurokazeApp({super.key, this.store, this.startInArena = false});
+
+  final ProgressStore? store;
+  final bool startInArena;
+
+  @override
+  State<KurokazeApp> createState() => _KurokazeAppState();
+}
+
+class _KurokazeAppState extends State<KurokazeApp> {
+  late final ProgressStore _store;
+  bool _inArena = false;
+  GameMode _activeMode = GameMode.campaign;
+  int _activeStartStage = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _store = widget.store ?? ProgressStore();
+    _inArena = widget.startInArena;
+  }
+
+  void _launchCampaign(int startStage) {
+    setState(() {
+      _activeMode = GameMode.campaign;
+      _activeStartStage = startStage;
+      _inArena = true;
+    });
+  }
+
+  void _launchTower() {
+    setState(() {
+      _activeMode = GameMode.endlessTower;
+      _activeStartStage = 1;
+      _inArena = true;
+    });
+  }
+
+  void _returnToHub() {
+    setState(() {
+      _inArena = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,13 +63,35 @@ class KurokazeApp extends StatelessWidget {
       title: 'Kurokaze',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true),
-      home: const KurokazeScreen(),
+      home: _inArena
+          ? KurokazeScreen(
+              store: _store,
+              mode: _activeMode,
+              startStage: _activeStartStage,
+              onExitToHub: _returnToHub,
+            )
+          : DojoHubScreen(
+              store: _store,
+              onStartCampaign: _launchCampaign,
+              onStartEndlessTower: _launchTower,
+            ),
     );
   }
 }
 
 class KurokazeScreen extends StatefulWidget {
-  const KurokazeScreen({super.key});
+  const KurokazeScreen({
+    super.key,
+    required this.store,
+    this.mode = GameMode.campaign,
+    this.startStage = 1,
+    this.onExitToHub,
+  });
+
+  final ProgressStore store;
+  final GameMode mode;
+  final int startStage;
+  final VoidCallback? onExitToHub;
 
   @override
   State<KurokazeScreen> createState() => _KurokazeScreenState();
@@ -35,7 +103,19 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
   @override
   void initState() {
     super.initState();
-    _game = KurokazeGame();
+    final progress = widget.store.progress;
+    _game = KurokazeGame(
+      mode: widget.mode,
+      startStage: widget.startStage,
+      equippedScrolls: progress.equippedScrolls,
+      cosmetic: progress.equippedCosmetic,
+      onStageCleared: (stage, ki) =>
+          widget.store.recordCampaignStageCleared(stage, kiReward: ki),
+      onCampaignVictory: (ki) =>
+          widget.store.recordCampaignVictory(kiReward: ki),
+      onTowerFloorCleared: (floor, ki) =>
+          widget.store.recordTowerFloorCleared(floor, kiReward: ki),
+    );
   }
 
   @override
@@ -56,22 +136,20 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
           SafeArea(
             child: Column(
               children: [
-                _TopHud(game: _game),
+                _TopHud(game: _game, onExitToHub: widget.onExitToHub),
                 _PhaseBanner(game: _game),
                 _TutorialBanner(game: _game),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,
-                    children: [
-                      _CombatBadges(game: _game),
-                    ],
+                    children: [_CombatBadges(game: _game)],
                   ),
                 ),
                 _ControlsOverlay(game: _game),
               ],
             ),
           ),
-          _EndOverlay(game: _game),
+          _EndOverlay(game: _game, onExitToHub: widget.onExitToHub),
         ],
       ),
     );
@@ -79,15 +157,19 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
 }
 
 class _TopHud extends StatelessWidget {
-  const _TopHud({required this.game});
+  const _TopHud({required this.game, this.onExitToHub});
 
   final KurokazeGame game;
+  final VoidCallback? onExitToHub;
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<KurokazeHudState>(
       valueListenable: game.hudState,
       builder: (context, state, _) {
+        final headerText = state.mode == GameMode.endlessTower
+            ? state.stageName
+            : 'STAGE ${state.stage}/${state.totalStages} • ${state.stageName}';
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
@@ -102,6 +184,31 @@ class _TopHud extends StatelessWidget {
           ),
           child: Row(
             children: [
+              if (onExitToHub != null) ...[
+                GestureDetector(
+                  onTap: onExitToHub,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Text(
+                      'DOJO',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: _FighterVitals(
                   label: state.respectBonus ? 'KUROKAZE • +KI' : 'KUROKAZE',
@@ -111,15 +218,15 @@ class _TopHud extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Column(
                   children: [
                     Text(
-                      'STAGE ${state.stage}/${state.totalStages} • ${state.stageName}',
+                      headerText,
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 1.3,
+                        letterSpacing: 1.2,
                         color: Color(0xFFF4D35E),
                       ),
                     ),
@@ -168,7 +275,8 @@ class _PhaseBanner extends StatelessWidget {
       builder: (context, state, _) {
         final prompt = state.phasePrompt;
         if (prompt == null) return const SizedBox.shrink();
-        final isDanger = prompt.contains('HAWK') || prompt.contains('PORTCULLIS');
+        final isDanger =
+            prompt.contains('HAWK') || prompt.contains('PORTCULLIS');
         final accent = isDanger
             ? const Color(0xFFE63946)
             : const Color(0xFF52B788);
@@ -348,9 +456,10 @@ class _CombatBadges extends StatelessWidget {
 }
 
 class _EndOverlay extends StatelessWidget {
-  const _EndOverlay({required this.game});
+  const _EndOverlay({required this.game, this.onExitToHub});
 
   final KurokazeGame game;
+  final VoidCallback? onExitToHub;
 
   @override
   Widget build(BuildContext context) {
@@ -361,7 +470,7 @@ class _EndOverlay extends StatelessWidget {
           return const SizedBox.shrink();
         }
         return Container(
-          color: Colors.black.withValues(alpha: 0.72),
+          color: Colors.black.withValues(alpha: 0.78),
           alignment: Alignment.center,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -377,10 +486,34 @@ class _EndOverlay extends StatelessWidget {
                       : const Color(0xFFE63946),
                 ),
               ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: game.restart,
-                child: const Text('PLAY AGAIN'),
+              if (state.sessionKiEarned > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '+${state.sessionKiEarned} KI EARNED',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.5,
+                    color: Color(0xFFF4D35E),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton(
+                    onPressed: game.restart,
+                    child: const Text('PLAY AGAIN'),
+                  ),
+                  if (onExitToHub != null) ...[
+                    const SizedBox(width: 12),
+                    OutlinedButton(
+                      onPressed: onExitToHub,
+                      child: const Text('DOJO HUB'),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'effects.dart';
 import 'fighter.dart';
 import 'hazards.dart';
+import 'progression.dart';
 import 'stage_config.dart';
 
 enum StagePhase { fighting, advancing }
@@ -26,9 +27,11 @@ class KurokazeHudState {
     required this.stance,
     required this.stage,
     required this.totalStages,
+    required this.mode,
     required this.stageName,
     required this.enemyName,
     required this.comboCount,
+    required this.sessionKiEarned,
     required this.respectBonus,
     required this.canBow,
     required this.tutorialPrompt,
@@ -48,9 +51,11 @@ class KurokazeHudState {
   final FighterStance stance;
   final int stage;
   final int totalStages;
+  final GameMode mode;
   final String stageName;
   final String enemyName;
   final int comboCount;
+  final int sessionKiEarned;
   final bool respectBonus;
   final bool canBow;
   final String? tutorialPrompt;
@@ -60,10 +65,17 @@ class KurokazeHudState {
 }
 
 class KurokazeGame extends FlameGame with KeyboardEvents {
-  KurokazeGame()
-    : super(
-        camera: CameraComponent.withFixedResolution(width: 820, height: 420),
-      );
+  KurokazeGame({
+    this.mode = GameMode.campaign,
+    this.startStage = 1,
+    this.equippedScrolls = const [TechniqueScroll.ironPalm],
+    this.cosmetic = GiCosmetic.classicWhite,
+    this.onStageCleared,
+    this.onCampaignVictory,
+    this.onTowerFloorCleared,
+  }) : super(
+         camera: CameraComponent.withFixedResolution(width: 820, height: 420),
+       );
 
   static const int totalStages = StageConfig.totalStages;
   static const double arenaWidth = 820;
@@ -71,6 +83,14 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   static const double floorY = 340;
   static const double arenaLeft = 60;
   static const double arenaRight = 760;
+
+  final GameMode mode;
+  final int startStage;
+  final List<TechniqueScroll> equippedScrolls;
+  final GiCosmetic cosmetic;
+  final void Function(int stage, int kiEarned)? onStageCleared;
+  final void Function(int kiEarned)? onCampaignVictory;
+  final void Function(int floor, int kiEarned)? onTowerFloorCleared;
 
   late FighterComponent player;
   late FighterComponent enemy;
@@ -82,6 +102,8 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   double _hawkSpawnTimer = 0;
 
   int currentStage = 1;
+  int _sessionKiEarned = 0;
+  bool _stageRewardGranted = false;
   bool gameOver = false;
   bool victory = false;
 
@@ -124,9 +146,11 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       stance: FighterStance.fighting,
       stage: 1,
       totalStages: totalStages,
+      mode: GameMode.campaign,
       stageName: 'CLIFFSIDE GATE',
       enemyName: 'GATE GUARD',
       comboCount: 0,
+      sessionKiEarned: 0,
       respectBonus: false,
       canBow: true,
       tutorialPrompt: 'STEP 1/4: MOVE CLOSER (◀ / ▶)',
@@ -144,7 +168,10 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     await super.onLoad();
     camera.viewfinder.anchor = Anchor.center;
     camera.viewfinder.position = Vector2(arenaWidth / 2, arenaHeight / 2);
-    _spawnStage(1, resetPlayerHealth: true);
+    _spawnStage(
+      mode == GameMode.endlessTower ? 1 : startStage,
+      resetPlayerHealth: true,
+    );
   }
 
   void skipTutorial() {
@@ -154,6 +181,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   String? get _currentTutorialPrompt {
     if (_tutorialSkipped ||
+        mode != GameMode.campaign ||
         currentStage != 1 ||
         _stagePhase != StagePhase.fighting ||
         gameOver ||
@@ -192,16 +220,23 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   void restart() {
     gameOver = false;
     victory = false;
+    _sessionKiEarned = 0;
     _stageTransitionTimer = 0;
     _hitStopTimer = 0;
     _shakeTimer = 0;
-    _spawnStage(1, resetPlayerHealth: true);
+    _spawnStage(
+      mode == GameMode.endlessTower ? 1 : startStage,
+      resetPlayerHealth: true,
+    );
   }
 
   void _spawnStage(int stage, {required bool resetPlayerHealth}) {
     currentStage = stage;
-    _stageConfig = StageConfig.forStage(stage);
+    _stageConfig = mode == GameMode.endlessTower
+        ? StageConfig.forTowerFloor(stage)
+        : StageConfig.forStage(stage);
     _stagePhase = StagePhase.fighting;
+    _stageRewardGranted = false;
     _activeHawk = null;
     _activeGate = null;
     _stageTransitionTimer = 0;
@@ -213,16 +248,35 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     world.removeAll(world.children.toList());
     world.add(_FortressBackdrop(config: _stageConfig));
     world.add(
-      AmbientPetalsComponent(arenaWidth: 820, arenaHeight: 420, stage: stage),
+      AmbientPetalsComponent(
+        arenaWidth: 820,
+        arenaHeight: 420,
+        stage: _stageConfig.stage,
+      ),
+    );
+
+    final hasIronPalm = equippedScrolls.contains(TechniqueScroll.ironPalm);
+    final hasCraneKick = equippedScrolls.contains(TechniqueScroll.craneKick);
+    final hasShadowStep = equippedScrolls.contains(TechniqueScroll.shadowStep);
+    final hasDragonSweep = equippedScrolls.contains(
+      TechniqueScroll.dragonSweep,
     );
 
     player = FighterComponent(
       isPlayer: true,
-      giColor: const Color(0xFFF3EFE6),
-      beltColor: const Color(0xFFD62828),
+      giColor: cosmetic.giColor,
+      beltColor: cosmetic.beltColor,
       position: Vector2(140, floorY),
       maxHealth: 100,
       maxPosture: 100,
+      kickReachBonus: hasCraneKick ? 14 : 0,
+      speedMultiplier: hasShadowStep ? 1.18 : 1.0,
+      punchDamageMultiplier: hasIronPalm ? 1.2 : 1.0,
+      kickDamageMultiplier: hasCraneKick ? 1.15 : 1.0,
+      sweepDamageMultiplier: hasDragonSweep ? 1.25 : 1.0,
+      postureDamageMultiplier: hasIronPalm ? 1.25 : 1.0,
+      sweepPostureRestore: hasDragonSweep ? 10.0 : 0.0,
+      parryWindow: hasShadowStep ? 0.25 : FighterComponent.parryWindowSeconds,
     )..health = previousHealth;
 
     enemy = FighterComponent(
@@ -432,7 +486,24 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
     // Handle enemy defeated -> seamless advance or victory
     if (!enemy.isAlive) {
-      if (currentStage == totalStages) {
+      if (!_stageRewardGranted) {
+        _stageRewardGranted = true;
+        if (mode == GameMode.endlessTower) {
+          final reward = 30 + (currentStage * 5);
+          _sessionKiEarned += reward;
+          onTowerFloorCleared?.call(currentStage, reward);
+        } else if (currentStage < totalStages) {
+          final reward = 45 + (currentStage * 10);
+          _sessionKiEarned += reward;
+          onStageCleared?.call(currentStage, reward);
+        } else {
+          const reward = 150;
+          _sessionKiEarned += reward;
+          onCampaignVictory?.call(reward);
+        }
+      }
+
+      if (mode == GameMode.campaign && currentStage == totalStages) {
         player.moveDirection = (_rightHeld ? 1 : 0) - (_leftHeld ? 1 : 0);
         _clampPositions();
         _stageTransitionTimer += dt;
@@ -765,7 +836,15 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       attacker.attackDamage,
       height: attacker.attackHeight,
       knockbackDir: knockbackDir,
+      postureDamageMultiplier: attacker.postureDamageMultiplier,
     );
+
+    if (attacker.action == FighterAction.sweep &&
+        attacker.sweepPostureRestore > 0 &&
+        (outcome == HitOutcome.hit || outcome == HitOutcome.counterHit)) {
+      attacker.posture = (attacker.posture + attacker.sweepPostureRestore)
+          .clamp(0, attacker.maxPosture);
+    }
 
     switch (outcome) {
       case HitOutcome.parried:
@@ -981,9 +1060,11 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       stance: player.stance,
       stage: currentStage,
       totalStages: totalStages,
+      mode: mode,
       stageName: _stageConfig.stageName,
       enemyName: _stageConfig.enemyName,
       comboCount: _comboCount,
+      sessionKiEarned: _sessionKiEarned,
       respectBonus: _respectBonus,
       canBow:
           _stagePhase == StagePhase.fighting &&
