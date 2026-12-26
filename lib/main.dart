@@ -42,31 +42,36 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0D0A14),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _TopHud(game: _game),
-            Expanded(
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: 820 / 420,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Full-bleed responsive Flame viewport + swipe gesture layer
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanEnd: (details) =>
+                _game.handleArenaSwipe(details.velocity.pixelsPerSecond),
+            child: GameWidget(game: _game),
+          ),
+          // Floating translucent HUD & ergonomic 2-thumb mobile controls
+          SafeArea(
+            child: Column(
+              children: [
+                _TopHud(game: _game),
+                _TutorialBanner(game: _game),
+                Expanded(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: GameWidget(game: _game),
-                      ),
                       _CombatBadges(game: _game),
-                      _EndOverlay(game: _game),
                     ],
                   ),
                 ),
-              ),
+                _ControlsOverlay(game: _game),
+              ],
             ),
-            _ControlsBar(game: _game),
-          ],
-        ),
+          ),
+          _EndOverlay(game: _game),
+        ],
       ),
     );
   }
@@ -82,8 +87,18 @@ class _TopHud extends StatelessWidget {
     return ValueListenableBuilder<KurokazeHudState>(
       valueListenable: game.hudState,
       builder: (context, state, _) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.black.withValues(alpha: 0.72),
+                Colors.transparent,
+              ],
+            ),
+          ),
           child: Row(
             children: [
               Expanded(
@@ -95,7 +110,7 @@ class _TopHud extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Column(
                   children: [
                     Text(
@@ -132,6 +147,62 @@ class _TopHud extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TutorialBanner extends StatelessWidget {
+  const _TutorialBanner({required this.game});
+
+  final KurokazeGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<KurokazeHudState>(
+      valueListenable: game.hudState,
+      builder: (context, state, _) {
+        final prompt = state.tutorialPrompt;
+        if (prompt == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.62),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: const Color(0xFFF4D35E).withValues(alpha: 0.55),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  prompt,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: Color(0xFFF4D35E),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: game.skipTutorial,
+                  child: const Text(
+                    'SKIP',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white54,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -206,7 +277,7 @@ class _CombatBadges extends StatelessWidget {
       builder: (context, state, _) {
         if (state.comboCount < 2) return const SizedBox.shrink();
         return Positioned(
-          top: 12,
+          top: 8,
           left: 14,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -276,8 +347,8 @@ class _EndOverlay extends StatelessWidget {
   }
 }
 
-class _ControlsBar extends StatelessWidget {
-  const _ControlsBar({required this.game});
+class _ControlsOverlay extends StatelessWidget {
+  const _ControlsOverlay({required this.game});
 
   final KurokazeGame game;
 
@@ -286,74 +357,155 @@ class _ControlsBar extends StatelessWidget {
     return ValueListenableBuilder<KurokazeHudState>(
       valueListenable: game.hudState,
       builder: (context, state, _) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+        final compact = MediaQuery.sizeOf(context).width < 640;
+        return Container(
+          padding: EdgeInsets.fromLTRB(
+            compact ? 10 : 18,
+            6,
+            compact ? 10 : 18,
+            10,
+          ),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: [
+                Colors.black.withValues(alpha: 0.65),
+                Colors.transparent,
+              ],
+            ),
+          ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  // Left-thumb cluster: movement + parry/guard
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _HoldButton(label: '◀', onChanged: game.setMoveLeft),
+                      _HoldButton(
+                        label: '◀',
+                        width: compact ? 52 : 58,
+                        height: compact ? 52 : 48,
+                        onChanged: game.setMoveLeft,
+                      ),
                       const SizedBox(width: 8),
-                      _HoldButton(label: '▶', onChanged: game.setMoveRight),
+                      _HoldButton(
+                        label: '▶',
+                        width: compact ? 52 : 58,
+                        height: compact ? 52 : 48,
+                        onChanged: game.setMoveRight,
+                      ),
                       const SizedBox(width: 8),
                       _HoldButton(
                         label: 'PARRY',
-                        width: 74,
+                        width: compact ? 66 : 74,
+                        height: compact ? 52 : 48,
                         fontSize: 12,
                         accent: const Color(0xFFF4D35E),
                         onChanged: game.setGuard,
                       ),
                     ],
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (state.canBow) ...[
-                        OutlinedButton(
-                          onPressed: game.bow,
-                          child: const Text('BOW'),
+                  // Right-thumb cluster: stance/bow + strikes
+                  Flexible(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        if (state.canBow)
+                          _ActionPill(
+                            label: 'BOW',
+                            accent: const Color(0xFFF4D35E),
+                            onTap: game.bow,
+                          ),
+                        _ActionPill(
+                          label: 'STANCE',
+                          accent: state.stance == FighterStance.running
+                              ? const Color(0xFFFF9F1C)
+                              : Colors.white70,
+                          onTap: game.toggleStance,
                         ),
-                        const SizedBox(width: 8),
+                        _ActionPill(
+                          label: 'PUNCH',
+                          filled: true,
+                          accent: const Color(0xFFE63946),
+                          onTap: game.punch,
+                        ),
+                        _ActionPill(
+                          label: 'KICK',
+                          filled: true,
+                          accent: const Color(0xFF4CC9F0),
+                          onTap: game.kick,
+                        ),
+                        _ActionPill(
+                          label: 'SWEEP',
+                          filled: true,
+                          accent: const Color(0xFFFF9F1C),
+                          onTap: game.sweep,
+                        ),
                       ],
-                      OutlinedButton(
-                        onPressed: game.toggleStance,
-                        child: const Text('STANCE'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: game.punch,
-                        child: const Text('PUNCH'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                        onPressed: game.kick,
-                        child: const Text('KICK'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                        onPressed: game.sweep,
-                        child: const Text('SWEEP'),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'A/D move • S/Shift guard/parry • Space stance • J/Z punch • K/X kick • L/C sweep • B bow',
-                style: TextStyle(fontSize: 11, color: Colors.white54),
-              ),
+              if (!compact) ...[
+                const SizedBox(height: 5),
+                const Text(
+                  'Swipe arena: ↓ sweep • ↑ kick • → sprint/flying kick • ← parry  |  Keys: A/D • S/Shift • Space • J/K/L • B',
+                  style: TextStyle(fontSize: 10.5, color: Colors.white54),
+                ),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _ActionPill extends StatelessWidget {
+  const _ActionPill({
+    required this.label,
+    required this.onTap,
+    required this.accent,
+    this.filled = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final Color accent;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => onTap(),
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: filled
+              ? accent.withValues(alpha: 0.28)
+              : Colors.black.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: accent.withValues(alpha: 0.7)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.8,
+            color: filled ? Colors.white : accent,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -363,6 +515,7 @@ class _HoldButton extends StatelessWidget {
     required this.label,
     required this.onChanged,
     this.width = 56,
+    this.height = 48,
     this.fontSize = 18,
     this.accent,
   });
@@ -370,6 +523,7 @@ class _HoldButton extends StatelessWidget {
   final String label;
   final ValueChanged<bool> onChanged;
   final double width;
+  final double height;
   final double fontSize;
   final Color? accent;
 
@@ -381,13 +535,13 @@ class _HoldButton extends StatelessWidget {
       onTapCancel: () => onChanged(false),
       child: Container(
         width: width,
-        height: 44,
+        height: height,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: (accent ?? Colors.white).withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
+          color: (accent ?? Colors.white).withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: (accent ?? Colors.white).withValues(alpha: 0.35),
+            color: (accent ?? Colors.white).withValues(alpha: 0.45),
           ),
         ),
         child: Text(

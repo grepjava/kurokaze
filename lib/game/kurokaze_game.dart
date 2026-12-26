@@ -25,6 +25,7 @@ class KurokazeHudState {
     required this.comboCount,
     required this.respectBonus,
     required this.canBow,
+    required this.tutorialPrompt,
     required this.gameOver,
     required this.victory,
   });
@@ -43,12 +44,20 @@ class KurokazeHudState {
   final int comboCount;
   final bool respectBonus;
   final bool canBow;
+  final String? tutorialPrompt;
   final bool gameOver;
   final bool victory;
 }
 
 class KurokazeGame extends FlameGame with KeyboardEvents {
+  KurokazeGame()
+    : super(
+        camera: CameraComponent.withFixedResolution(width: 820, height: 420),
+      );
+
   static const int totalStages = 3;
+  static const double arenaWidth = 820;
+  static const double arenaHeight = 420;
   static const double floorY = 340;
   static const double arenaLeft = 60;
   static const double arenaRight = 760;
@@ -70,7 +79,13 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   double _hitStopTimer = 0;
   double _shakeTimer = 0;
   double _shakeIntensity = 0;
+  double _cameraZoom = 1.0;
+  double _targetZoom = 1.0;
   final math.Random _rng = math.Random();
+
+  // Interactive contextual onboarding (0..3, 4 = done)
+  int _tutorialStep = 0;
+  bool _tutorialSkipped = false;
 
   // Combo & Karateka bow state
   int _comboCount = 0;
@@ -96,19 +111,45 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       comboCount: 0,
       respectBonus: false,
       canBow: true,
+      tutorialPrompt: 'STEP 1/4: MOVE CLOSER (◀ / ▶)',
       gameOver: false,
       victory: false,
     ),
   );
 
   @override
-  Color backgroundColor() => const Color(0xFF14111D);
+  Color backgroundColor() => const Color(0xFF0D0A14);
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    camera.viewfinder.anchor = Anchor.topLeft;
+    camera.viewfinder.anchor = Anchor.center;
+    camera.viewfinder.position = Vector2(arenaWidth / 2, arenaHeight / 2);
     _spawnStage(1, resetPlayerHealth: true);
+  }
+
+  void skipTutorial() {
+    _tutorialSkipped = true;
+    _publishHud();
+  }
+
+  String? get _currentTutorialPrompt {
+    if (_tutorialSkipped || currentStage != 1 || gameOver || victory) {
+      return null;
+    }
+    return switch (_tutorialStep) {
+      0 => 'STEP 1/4: MOVE CLOSER (◀ / ▶)',
+      1 => 'STEP 2/4: TAP PARRY ON ENEMY GLINT',
+      2 => 'STEP 3/4: USE SWEEP TO BREAK GUARD',
+      3 => 'STEP 4/4: SWITCH STANCE TO SPRINT',
+      _ => null,
+    };
+  }
+
+  void _advanceTutorial(int completedStep) {
+    if (!_tutorialSkipped && _tutorialStep == completedStep) {
+      _tutorialStep += 1;
+    }
   }
 
   void restart() {
@@ -157,24 +198,36 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     _hasStruckInStage = false;
     _hasBowedInStage = false;
     _respectBonus = false;
-    camera.viewfinder.position = Vector2.zero();
+    _cameraZoom = 1.0;
+    _targetZoom = 1.0;
+    camera.viewfinder.zoom = 1.0;
+    camera.viewfinder.position = Vector2(arenaWidth / 2, arenaHeight / 2);
     _publishHud();
   }
 
-  void setMoveLeft(bool held) => _leftHeld = held;
-  void setMoveRight(bool held) => _rightHeld = held;
+  void setMoveLeft(bool held) {
+    _leftHeld = held;
+    if (held) _advanceTutorial(0);
+  }
+
+  void setMoveRight(bool held) {
+    _rightHeld = held;
+    if (held) _advanceTutorial(0);
+  }
 
   void setGuard(bool held) {
     if (gameOver || victory) {
       player.setGuard(false);
       return;
     }
+    if (held) _advanceTutorial(1);
     player.setGuard(held);
     _publishHud();
   }
 
   void toggleStance() {
     if (gameOver || victory) return;
+    _advanceTutorial(3);
     player.toggleStance();
     _publishHud();
   }
@@ -210,7 +263,37 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   void sweep() {
     if (gameOver || victory) return;
+    _advanceTutorial(2);
     player.startSweep();
+  }
+
+  /// Swipe gesture helper for touch screens:
+  /// - swipe down: Sweep
+  /// - swipe toward enemy: Sprint + Flying Kick (or toggle run stance)
+  /// - swipe away from enemy: Quick Guard/Parry pulse
+  void handleArenaSwipe(Offset velocity) {
+    if (gameOver || victory) return;
+    if (velocity.dy.abs() > velocity.dx.abs()) {
+      if (velocity.dy > 180) {
+        sweep();
+      } else if (velocity.dy < -180) {
+        kick();
+      }
+      return;
+    }
+    final towardEnemy = player.facingRight ? velocity.dx > 180 : velocity.dx < -180;
+    if (towardEnemy) {
+      if (player.stance != FighterStance.running) {
+        toggleStance();
+      } else {
+        player.startFlyingKick();
+      }
+    } else if (velocity.dx.abs() > 180) {
+      setGuard(true);
+      Future<void>.delayed(const Duration(milliseconds: 220), () {
+        setGuard(false);
+      });
+    }
   }
 
   @override
@@ -456,6 +539,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         attacker.onAttackParried(knockbackDir: -knockbackDir);
         _triggerHitStop(0.10);
         _triggerShake(7.5, 0.20);
+        _targetZoom = 1.07;
         HapticFeedback.heavyImpact();
         world.add(
           ShockwaveComponent(
@@ -573,6 +657,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
           ),
         );
         if (!defender.isAlive) {
+          _targetZoom = 1.10;
           _spawnCallout(
             Vector2(defender.position.x, floorY - 122),
             'K.O.!',
@@ -602,18 +687,26 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   }
 
   void _updateCameraShake(double dt) {
+    // Smoothly return cinematic zoom to 1.0
+    _cameraZoom += (_targetZoom - _cameraZoom) * (dt * 12).clamp(0.0, 1.0);
+    _targetZoom += (1.0 - _targetZoom) * (dt * 3.5).clamp(0.0, 1.0);
+    camera.viewfinder.zoom = _cameraZoom;
+
+    final base = Vector2(arenaWidth / 2, arenaHeight / 2);
     if (_shakeTimer > 0) {
       _shakeTimer = math.max(0, _shakeTimer - dt);
       final decay = (_shakeTimer / 0.22).clamp(0.0, 1.0);
       final mag = _shakeIntensity * decay;
       camera.viewfinder.position = Vector2(
-        (_rng.nextDouble() * 2 - 1) * mag,
-        (_rng.nextDouble() * 2 - 1) * mag,
+        base.x + (_rng.nextDouble() * 2 - 1) * mag,
+        base.y + (_rng.nextDouble() * 2 - 1) * mag,
       );
       if (_shakeTimer == 0) {
         _shakeIntensity = 0;
-        camera.viewfinder.position = Vector2.zero();
+        camera.viewfinder.position = base;
       }
+    } else {
+      camera.viewfinder.position = base;
     }
   }
 
@@ -657,6 +750,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       comboCount: _comboCount,
       respectBonus: _respectBonus,
       canBow: !_hasStruckInStage && !_hasBowedInStage && !gameOver && !victory,
+      tutorialPrompt: _currentTutorialPrompt,
       gameOver: gameOver,
       victory: victory,
     );

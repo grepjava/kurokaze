@@ -17,6 +17,11 @@ void main() {
     expect(find.text('KICK'), findsOneWidget);
     expect(find.text('SWEEP'), findsOneWidget);
     expect(find.text('BOW'), findsOneWidget);
+    expect(find.textContaining('STEP 1/4'), findsOneWidget);
+
+    await tester.tap(find.text('SKIP'));
+    await tester.pump();
+    expect(find.textContaining('STEP 1/4'), findsNothing);
   });
 
   group('FighterComponent combat rules', () {
