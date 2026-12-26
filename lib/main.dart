@@ -57,6 +57,7 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
                         borderRadius: BorderRadius.circular(8),
                         child: GameWidget(game: _game),
                       ),
+                      _CombatBadges(game: _game),
                       _EndOverlay(game: _game),
                     ],
                   ),
@@ -86,10 +87,11 @@ class _TopHud extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: _HealthBar(
-                  label: 'KUROKAZE',
-                  value: state.playerHealth / state.playerMaxHealth,
-                  color: const Color(0xFFE63946),
+                child: _FighterVitals(
+                  label: state.respectBonus ? 'KUROKAZE • +KI' : 'KUROKAZE',
+                  healthValue: state.playerHealth / state.playerMaxHealth,
+                  postureValue: state.playerPosture / state.playerMaxPosture,
+                  healthColor: const Color(0xFFE63946),
                 ),
               ),
               Padding(
@@ -121,10 +123,11 @@ class _TopHud extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: _HealthBar(
+                child: _FighterVitals(
                   label: state.stage == state.totalStages ? 'WARLORD' : 'GUARD',
-                  value: state.enemyHealth / state.enemyMaxHealth,
-                  color: const Color(0xFF4CC9F0),
+                  healthValue: state.enemyHealth / state.enemyMaxHealth,
+                  postureValue: state.enemyPosture / state.enemyMaxPosture,
+                  healthColor: const Color(0xFF4CC9F0),
                   alignRight: true,
                 ),
               ),
@@ -136,17 +139,19 @@ class _TopHud extends StatelessWidget {
   }
 }
 
-class _HealthBar extends StatelessWidget {
-  const _HealthBar({
+class _FighterVitals extends StatelessWidget {
+  const _FighterVitals({
     required this.label,
-    required this.value,
-    required this.color,
+    required this.healthValue,
+    required this.postureValue,
+    required this.healthColor,
     this.alignRight = false,
   });
 
   final String label;
-  final double value;
-  final Color color;
+  final double healthValue;
+  final double postureValue;
+  final Color healthColor;
   final bool alignRight;
 
   @override
@@ -168,13 +173,62 @@ class _HealthBar extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
-            value: value.clamp(0, 1),
-            minHeight: 12,
+            value: healthValue.clamp(0, 1),
+            minHeight: 11,
             backgroundColor: Colors.white12,
-            valueColor: AlwaysStoppedAnimation<Color>(color),
+            valueColor: AlwaysStoppedAnimation<Color>(healthColor),
+          ),
+        ),
+        const SizedBox(height: 3),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            value: postureValue.clamp(0, 1),
+            minHeight: 4,
+            backgroundColor: Colors.white10,
+            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFF4D35E)),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CombatBadges extends StatelessWidget {
+  const _CombatBadges({required this.game});
+
+  final KurokazeGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<KurokazeHudState>(
+      valueListenable: game.hudState,
+      builder: (context, state, _) {
+        if (state.comboCount < 2) return const SizedBox.shrink();
+        return Positioned(
+          top: 12,
+          left: 14,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: const Color(0xFFF4D35E).withValues(alpha: 0.7),
+              ),
+            ),
+            child: Text(
+              '${state.comboCount} HIT COMBO',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.2,
+                color: Color(0xFFF4D35E),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -229,62 +283,95 @@ class _ControlsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ValueListenableBuilder<KurokazeHudState>(
+      valueListenable: game.hudState,
+      builder: (context, state, _) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+          child: Column(
             children: [
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _HoldButton(
-                    label: '◀',
-                    onChanged: game.setMoveLeft,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _HoldButton(label: '◀', onChanged: game.setMoveLeft),
+                      const SizedBox(width: 8),
+                      _HoldButton(label: '▶', onChanged: game.setMoveRight),
+                      const SizedBox(width: 8),
+                      _HoldButton(
+                        label: 'PARRY',
+                        width: 74,
+                        fontSize: 12,
+                        accent: const Color(0xFFF4D35E),
+                        onChanged: game.setGuard,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  _HoldButton(
-                    label: '▶',
-                    onChanged: game.setMoveRight,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (state.canBow) ...[
+                        OutlinedButton(
+                          onPressed: game.bow,
+                          child: const Text('BOW'),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      OutlinedButton(
+                        onPressed: game.toggleStance,
+                        child: const Text('STANCE'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: game.punch,
+                        child: const Text('PUNCH'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: game.kick,
+                        child: const Text('KICK'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: game.sweep,
+                        child: const Text('SWEEP'),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              Row(
-                children: [
-                  OutlinedButton(
-                    onPressed: game.toggleStance,
-                    child: const Text('STANCE'),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton(
-                    onPressed: game.punch,
-                    child: const Text('PUNCH'),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.tonal(
-                    onPressed: game.kick,
-                    child: const Text('KICK'),
-                  ),
-                ],
+              const SizedBox(height: 6),
+              const Text(
+                'A/D move • S/Shift guard/parry • Space stance • J/Z punch • K/X kick • L/C sweep • B bow',
+                style: TextStyle(fontSize: 11, color: Colors.white54),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'Keyboard: A/D or ◀/▶ move • Space stance • J/Z punch • K/X kick',
-            style: TextStyle(fontSize: 11, color: Colors.white54),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _HoldButton extends StatelessWidget {
-  const _HoldButton({required this.label, required this.onChanged});
+  const _HoldButton({
+    required this.label,
+    required this.onChanged,
+    this.width = 56,
+    this.fontSize = 18,
+    this.accent,
+  });
 
   final String label;
   final ValueChanged<bool> onChanged;
+  final double width;
+  final double fontSize;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -293,15 +380,24 @@ class _HoldButton extends StatelessWidget {
       onTapUp: (_) => onChanged(false),
       onTapCancel: () => onChanged(false),
       child: Container(
-        width: 56,
+        width: width,
         height: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: Colors.white12,
+          color: (accent ?? Colors.white).withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.white24),
+          border: Border.all(
+            color: (accent ?? Colors.white).withValues(alpha: 0.35),
+          ),
         ),
-        child: Text(label, style: const TextStyle(fontSize: 18)),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.bold,
+            color: accent ?? Colors.white,
+          ),
+        ),
       ),
     );
   }
