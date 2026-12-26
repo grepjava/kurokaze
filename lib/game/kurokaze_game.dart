@@ -8,6 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'effects.dart';
 import 'fighter.dart';
+import 'hazards.dart';
+import 'stage_config.dart';
+
+enum StagePhase { fighting, advancing }
 
 class KurokazeHudState {
   const KurokazeHudState({
@@ -22,10 +26,13 @@ class KurokazeHudState {
     required this.stance,
     required this.stage,
     required this.totalStages,
+    required this.stageName,
+    required this.enemyName,
     required this.comboCount,
     required this.respectBonus,
     required this.canBow,
     required this.tutorialPrompt,
+    required this.phasePrompt,
     required this.gameOver,
     required this.victory,
   });
@@ -41,10 +48,13 @@ class KurokazeHudState {
   final FighterStance stance;
   final int stage;
   final int totalStages;
+  final String stageName;
+  final String enemyName;
   final int comboCount;
   final bool respectBonus;
   final bool canBow;
   final String? tutorialPrompt;
+  final String? phasePrompt;
   final bool gameOver;
   final bool victory;
 }
@@ -55,7 +65,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         camera: CameraComponent.withFixedResolution(width: 820, height: 420),
       );
 
-  static const int totalStages = 3;
+  static const int totalStages = StageConfig.totalStages;
   static const double arenaWidth = 820;
   static const double arenaHeight = 420;
   static const double floorY = 340;
@@ -64,6 +74,12 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   late FighterComponent player;
   late FighterComponent enemy;
+  StageConfig _stageConfig = StageConfig.forStage(1);
+  StagePhase _stagePhase = StagePhase.fighting;
+
+  WarlordHawkComponent? _activeHawk;
+  PortcullisGateComponent? _activeGate;
+  double _hawkSpawnTimer = 0;
 
   int currentStage = 1;
   bool gameOver = false;
@@ -101,17 +117,20 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       playerMaxHealth: 100,
       playerPosture: 100,
       playerMaxPosture: 100,
-      enemyHealth: 100,
-      enemyMaxHealth: 100,
-      enemyPosture: 100,
-      enemyMaxPosture: 100,
+      enemyHealth: 85,
+      enemyMaxHealth: 85,
+      enemyPosture: 85,
+      enemyMaxPosture: 85,
       stance: FighterStance.fighting,
       stage: 1,
       totalStages: totalStages,
+      stageName: 'CLIFFSIDE GATE',
+      enemyName: 'GATE GUARD',
       comboCount: 0,
       respectBonus: false,
       canBow: true,
       tutorialPrompt: 'STEP 1/4: MOVE CLOSER (◀ / ▶)',
+      phasePrompt: null,
       gameOver: false,
       victory: false,
     ),
@@ -134,7 +153,11 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   }
 
   String? get _currentTutorialPrompt {
-    if (_tutorialSkipped || currentStage != 1 || gameOver || victory) {
+    if (_tutorialSkipped ||
+        currentStage != 1 ||
+        _stagePhase != StagePhase.fighting ||
+        gameOver ||
+        victory) {
       return null;
     }
     return switch (_tutorialStep) {
@@ -144,6 +167,20 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       3 => 'STEP 4/4: SWITCH STANCE TO SPRINT',
       _ => null,
     };
+  }
+
+  String? get _currentPhasePrompt {
+    if (gameOver || victory) return null;
+    if (_stagePhase == StagePhase.advancing) {
+      if (_activeGate != null) {
+        return 'TIME THE PORTCULLIS GATE — SPRINT RIGHT →';
+      }
+      return 'STAGE CLEARED — ADVANCE RIGHT →';
+    }
+    if (_activeHawk != null && !_activeHawk!.resolved) {
+      return 'INCOMING HAWK! STRIKE, PARRY OR SWEEP!';
+    }
+    return null;
   }
 
   void _advanceTutorial(int completedStep) {
@@ -163,10 +200,18 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   void _spawnStage(int stage, {required bool resetPlayerHealth}) {
     currentStage = stage;
-    final previousHealth = resetPlayerHealth ? 100.0 : player.health;
+    _stageConfig = StageConfig.forStage(stage);
+    _stagePhase = StagePhase.fighting;
+    _activeHawk = null;
+    _activeGate = null;
+    _stageTransitionTimer = 0;
+
+    final previousHealth = resetPlayerHealth
+        ? 100.0
+        : (player.health + 15).clamp(0.0, 100.0);
 
     world.removeAll(world.children.toList());
-    world.add(_FortressBackdrop(stage: stage));
+    world.add(_FortressBackdrop(config: _stageConfig));
     world.add(
       AmbientPetalsComponent(arenaWidth: 820, arenaHeight: 420, stage: stage),
     );
@@ -175,24 +220,31 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       isPlayer: true,
       giColor: const Color(0xFFF3EFE6),
       beltColor: const Color(0xFFD62828),
-      position: Vector2(180, floorY),
+      position: Vector2(140, floorY),
       maxHealth: 100,
       maxPosture: 100,
     )..health = previousHealth;
 
-    final isBoss = stage == totalStages;
     enemy = FighterComponent(
       isPlayer: false,
-      giColor: isBoss ? const Color(0xFF2B1B2E) : const Color(0xFF2E3A59),
-      beltColor: isBoss ? const Color(0xFFFFB703) : const Color(0xFF9E2A2B),
+      giColor: _stageConfig.enemyGiColor,
+      beltColor: _stageConfig.enemyBeltColor,
       position: Vector2(580, floorY),
-      maxHealth: isBoss ? 140 : 80 + (stage - 1) * 20,
-      maxPosture: isBoss ? 120 : 80 + (stage - 1) * 15,
+      maxHealth: _stageConfig.enemyMaxHealth,
+      maxPosture: _stageConfig.enemyMaxPosture,
+      reachBonus: _stageConfig.enemyReachBonus,
+      speedMultiplier: _stageConfig.enemySpeedMultiplier,
+      damageMultiplier: _stageConfig.enemyDamageMultiplier,
+      hasSpear: _stageConfig.isSpearman,
+      isArmored: _stageConfig.isArmored,
     )..facingRight = false;
 
     world.addAll([player, enemy]);
     _enemyAiCooldown = 0.85;
     _enemyGuardTimer = 0;
+    _hawkSpawnTimer = _stageConfig.hasHawkHazard
+        ? (stage == totalStages ? 3.8 : 4.8)
+        : 0;
     _comboCount = 0;
     _comboResetTimer = 0;
     _hasStruckInStage = false;
@@ -233,7 +285,13 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   }
 
   void bow() {
-    if (gameOver || victory || _hasStruckInStage || _hasBowedInStage) return;
+    if (gameOver ||
+        victory ||
+        _stagePhase != StagePhase.fighting ||
+        _hasStruckInStage ||
+        _hasBowedInStage) {
+      return;
+    }
     if (player.isBusy || !player.isAlive || !enemy.isAlive) return;
     _hasBowedInStage = true;
     player.startBow();
@@ -269,6 +327,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
   /// Swipe gesture helper for touch screens:
   /// - swipe down: Sweep
+  /// - swipe up: Kick
   /// - swipe toward enemy: Sprint + Flying Kick (or toggle run stance)
   /// - swipe away from enemy: Quick Guard/Parry pulse
   void handleArenaSwipe(Offset velocity) {
@@ -281,7 +340,8 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       }
       return;
     }
-    final towardEnemy = player.facingRight ? velocity.dx > 180 : velocity.dx < -180;
+    final towardEnemy =
+        player.facingRight ? velocity.dx > 180 : velocity.dx < -180;
     if (towardEnemy) {
       if (player.stance != FighterStance.running) {
         toggleStance();
@@ -370,19 +430,24 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       }
     }
 
+    // Handle enemy defeated -> seamless advance or victory
     if (!enemy.isAlive) {
-      player.moveDirection = (_rightHeld ? 1 : 0) - (_leftHeld ? 1 : 0);
-      _clampPositions();
-      _stageTransitionTimer += dt;
-      if (_stageTransitionTimer >= 1.5) {
-        _stageTransitionTimer = 0;
-        if (currentStage < totalStages) {
-          _spawnStage(currentStage + 1, resetPlayerHealth: false);
-        } else {
+      if (currentStage == totalStages) {
+        player.moveDirection = (_rightHeld ? 1 : 0) - (_leftHeld ? 1 : 0);
+        _clampPositions();
+        _stageTransitionTimer += dt;
+        if (_stageTransitionTimer >= 1.5) {
           victory = true;
           _publishHud();
         }
+        return;
       }
+
+      if (_stagePhase == StagePhase.fighting) {
+        _enterAdvancingPhase();
+      }
+      _updateAdvancingPhase(dt);
+      _publishHud();
       return;
     }
 
@@ -391,7 +456,109 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     player.facingRight = enemy.position.x >= player.position.x;
     enemy.facingRight = player.position.x >= enemy.position.x;
 
-    // Running dust puffs
+    _emitRunningDust(dt);
+
+    // Classic Karateka health regen when standing back and not engaged
+    final dist = (enemy.position.x - player.position.x).abs();
+    if (dist > 145 &&
+        player.action == FighterAction.idle &&
+        player.health < player.maxHealth) {
+      player.health = (player.health + 4 * dt).clamp(0, player.maxHealth);
+    }
+
+    // Enemy AI
+    _updateEnemyAi(dt, dist);
+
+    // Resolve strikes
+    _resolveAttack(attacker: player, defender: enemy);
+    _resolveAttack(attacker: enemy, defender: player);
+
+    // Update Warlord's Hawk hazard if enabled for this stage
+    _updateHawkHazard(dt);
+
+    _clampPositions();
+
+    if (!player.isAlive) {
+      gameOver = true;
+      _triggerHitStop(0.11);
+      _triggerShake(9.0, 0.26);
+      HapticFeedback.heavyImpact();
+    }
+    _publishHud();
+  }
+
+  void _enterAdvancingPhase() {
+    _stagePhase = StagePhase.advancing;
+    _stageTransitionTimer = 0;
+    _activeHawk?.removeFromParent();
+    _activeHawk = null;
+
+    if (_stageConfig.hasPortcullisAfter) {
+      final gateX = math.max(580.0, player.position.x + 150.0).clamp(520.0, 650.0);
+      final gate = PortcullisGateComponent(
+        gateX: gateX,
+        floorY: floorY,
+        onSlam: () {
+          _triggerShake(5.5, 0.16);
+          HapticFeedback.mediumImpact();
+          world.add(
+            SparkBurstComponent(
+              origin: Vector2(gateX, floorY - 4),
+              primaryColor: const Color(0xFFB5A397),
+              secondaryColor: const Color(0xFFF4D35E),
+              count: 10,
+              speedMin: 40,
+              speedMax: 150,
+            ),
+          );
+        },
+      );
+      _activeGate = gate;
+      world.add(gate);
+    }
+  }
+
+  void _updateAdvancingPhase(double dt) {
+    player.moveDirection = (_rightHeld ? 1 : 0) - (_leftHeld ? 1 : 0);
+    if (player.moveDirection != 0) {
+      player.facingRight = player.moveDirection > 0;
+    }
+    _emitRunningDust(dt);
+
+    if (_activeGate != null) {
+      final crushed = _activeGate!.checkPlayerCollision(player);
+      if (crushed) {
+        _triggerHitStop(0.10);
+        _triggerShake(9.5, 0.24);
+        HapticFeedback.heavyImpact();
+        _spawnCallout(
+          Vector2(player.position.x, floorY - 122),
+          'CRUSHED!',
+          const Color(0xFFE63946),
+        );
+        if (!player.isAlive) {
+          gameOver = true;
+          return;
+        }
+      }
+    } else {
+      // Auto-advance fallback after 3.5s on non-gate stages so players never stall
+      _stageTransitionTimer += dt;
+      if (_stageTransitionTimer >= 3.5) {
+        _spawnStage(currentStage + 1, resetPlayerHealth: false);
+        return;
+      }
+    }
+
+    _clampPositions();
+
+    // Reaching the right doorway advances seamlessly to the next fortress stage
+    if (player.position.x >= 720) {
+      _spawnStage(currentStage + 1, resetPlayerHealth: false);
+    }
+  }
+
+  void _emitRunningDust(double dt) {
     if (player.stance == FighterStance.running &&
         player.moveDirection != 0 &&
         !player.isBusy) {
@@ -416,31 +583,94 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
         );
       }
     }
+  }
 
-    // Classic Karateka health regen when standing back and not engaged
-    final dist = (enemy.position.x - player.position.x).abs();
-    if (dist > 145 &&
-        player.action == FighterAction.idle &&
-        player.health < player.maxHealth) {
-      player.health = (player.health + 4 * dt).clamp(0, player.maxHealth);
+  void _updateHawkHazard(double dt) {
+    if (!_stageConfig.hasHawkHazard) return;
+
+    if (_activeHawk != null && !_activeHawk!.isMounted) {
+      _activeHawk = null;
     }
 
-    // Enemy AI
-    _updateEnemyAi(dt, dist);
-
-    // Resolve strikes
-    _resolveAttack(attacker: player, defender: enemy);
-    _resolveAttack(attacker: enemy, defender: player);
-
-    _clampPositions();
-
-    if (!player.isAlive) {
-      gameOver = true;
-      _triggerHitStop(0.11);
-      _triggerShake(9.0, 0.26);
-      HapticFeedback.heavyImpact();
+    if (_activeHawk == null) {
+      _hawkSpawnTimer -= dt;
+      if (_hawkSpawnTimer <= 0) {
+        _hawkSpawnTimer = currentStage == totalStages ? 5.2 : 6.4;
+        final fromRight = enemy.position.x >= player.position.x;
+        final hawk = WarlordHawkComponent(
+          floorY: floorY,
+          fromRight: fromRight,
+          speed: currentStage == totalStages ? 365 : 330,
+        );
+        _activeHawk = hawk;
+        world.add(hawk);
+      }
+      return;
     }
-    _publishHud();
+
+    final outcome = _activeHawk!.checkInteraction(player);
+    switch (outcome) {
+      case HawkOutcome.none:
+        break;
+      case HawkOutcome.deflected:
+        _triggerHitStop(0.06);
+        _triggerShake(4.5, 0.14);
+        HapticFeedback.mediumImpact();
+        world.add(
+          SparkBurstComponent(
+            origin: _activeHawk!.position.clone(),
+            primaryColor: const Color(0xFFF4D35E),
+            secondaryColor: const Color(0xFFFFFFFF),
+            count: 12,
+          ),
+        );
+        _spawnCallout(
+          Vector2(player.position.x, floorY - 122),
+          'HAWK DEFLECTED!',
+          const Color(0xFFF4D35E),
+        );
+      case HawkOutcome.parried:
+        _triggerHitStop(0.09);
+        _triggerShake(6.5, 0.18);
+        _targetZoom = 1.06;
+        HapticFeedback.heavyImpact();
+        world.add(
+          ShockwaveComponent(
+            position: _activeHawk!.position.clone(),
+            color: const Color(0xFFF4D35E),
+            maxRadius: 56,
+          ),
+        );
+        _spawnCallout(
+          Vector2(player.position.x, floorY - 124),
+          'HAWK PARRIED!',
+          const Color(0xFFF4D35E),
+        );
+      case HawkOutcome.dodged:
+        _spawnCallout(
+          Vector2(player.position.x, floorY - 116),
+          'DUCKED!',
+          const Color(0xFF90E0EF),
+        );
+      case HawkOutcome.hitPlayer:
+        _comboCount = 0;
+        _triggerHitStop(0.07);
+        _triggerShake(6.0, 0.16);
+        HapticFeedback.heavyImpact();
+        world.add(
+          SparkBurstComponent(
+            origin: Vector2(player.position.x, floorY - 78),
+            primaryColor: const Color(0xFFE63946),
+            secondaryColor: const Color(0xFFFFFFFF),
+            count: 10,
+          ),
+        );
+        _spawnCallout(
+          Vector2(player.position.x, floorY - 122),
+          'HAWK STRIKE!',
+          const Color(0xFFE63946),
+        );
+    }
   }
 
   void _updateEnemyAi(double dt, double dist) {
@@ -459,33 +689,36 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     _enemyAiCooldown -= dt;
     final dirToPlayer = player.position.x < enemy.position.x ? -1.0 : 1.0;
 
-    // Occasionally raise guard when the player telegraphs an attack on higher stages
+    // Archetype-tuned spacing
+    final idealMax = _stageConfig.isSpearman ? 102.0 : 78.0;
+    final idealMin = _stageConfig.isSpearman ? 66.0 : 44.0;
+
+    // Raise guard when player telegraphs an attack
     if (player.isInWindup &&
-        dist < 90 &&
-        currentStage >= 2 &&
-        _enemyAiCooldown <= 0.15 &&
-        _rng.nextDouble() < 0.04 * currentStage) {
-      _enemyGuardTimer = 0.42;
+        dist < idealMax + 14 &&
+        _enemyAiCooldown <= 0.18 &&
+        _rng.nextDouble() < _stageConfig.guardChance) {
+      _enemyGuardTimer =
+          _stageConfig.archetype == EnemyArchetype.armoredBrute ? 0.56 : 0.42;
       enemy.setGuard(true);
       enemy.moveDirection = 0;
       return;
     }
 
-    if (dist > 78) {
+    if (dist > idealMax) {
       enemy.moveDirection = dirToPlayer;
-    } else if (dist < 44) {
+    } else if (dist < idealMin) {
       enemy.moveDirection = -dirToPlayer;
     } else {
       enemy.moveDirection = 0;
       if (_enemyAiCooldown <= 0) {
-        final aggression = 0.62 - (currentStage - 1) * 0.11;
-        _enemyAiCooldown = math.max(0.32, aggression);
+        _enemyAiCooldown = _stageConfig.aiCooldownBase;
         final roll = _rng.nextDouble();
-        if (currentStage >= 2 &&
-            (player.action == FighterAction.guard || roll < 0.22) &&
-            dist <= 72) {
+        if ((player.action == FighterAction.guard ||
+                roll < _stageConfig.sweepChance) &&
+            dist <= 72 + _stageConfig.enemyReachBonus) {
           enemy.startSweep();
-        } else if (dist > 60) {
+        } else if (dist > 60 + _stageConfig.enemyReachBonus * 0.5) {
           enemy.startKick();
         } else {
           enemy.startPunch();
@@ -509,7 +742,7 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 
     // Classic Karateka Easter egg: attacking an enemy while they bow enrages them!
     if (attacker.isPlayer && defender.action == FighterAction.bow) {
-      defender.damageMultiplier = 1.25;
+      defender.damageMultiplier *= 1.25;
       _spawnCallout(
         Vector2(defender.position.x, floorY - 128),
         'DISRESPECT! ENRAGED',
@@ -687,7 +920,6 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   }
 
   void _updateCameraShake(double dt) {
-    // Smoothly return cinematic zoom to 1.0
     _cameraZoom += (_targetZoom - _cameraZoom) * (dt * 12).clamp(0.0, 1.0);
     _targetZoom += (1.0 - _targetZoom) * (dt * 3.5).clamp(0.0, 1.0);
     camera.viewfinder.zoom = _cameraZoom;
@@ -711,7 +943,9 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
   }
 
   void _spawnCallout(Vector2 pos, String text, Color color) {
-    world.add(FloatingCalloutComponent(position: pos, text: text, color: color));
+    world.add(
+      FloatingCalloutComponent(position: pos, text: text, color: color),
+    );
   }
 
   void _clampPositions() {
@@ -747,10 +981,18 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
       stance: player.stance,
       stage: currentStage,
       totalStages: totalStages,
+      stageName: _stageConfig.stageName,
+      enemyName: _stageConfig.enemyName,
       comboCount: _comboCount,
       respectBonus: _respectBonus,
-      canBow: !_hasStruckInStage && !_hasBowedInStage && !gameOver && !victory,
+      canBow:
+          _stagePhase == StagePhase.fighting &&
+          !_hasStruckInStage &&
+          !_hasBowedInStage &&
+          !gameOver &&
+          !victory,
       tutorialPrompt: _currentTutorialPrompt,
+      phasePrompt: _currentPhasePrompt,
       gameOver: gameOver,
       victory: victory,
     );
@@ -758,31 +1000,24 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
 }
 
 class _FortressBackdrop extends PositionComponent {
-  _FortressBackdrop({required this.stage})
+  _FortressBackdrop({required this.config})
     : super(position: Vector2.zero(), size: Vector2(820, 420), priority: -10);
 
-  final int stage;
+  final StageConfig config;
 
   @override
   void render(Canvas canvas) {
     super.render(canvas);
 
-    // Stage-themed fortress palette
-    final skyColors = switch (stage) {
-      2 => const [Color(0xFF151C2C), Color(0xFF23324D), Color(0xFF1A1E2E)],
-      3 => const [Color(0xFF240F1B), Color(0xFF4A1828), Color(0xFF241118)],
-      _ => const [Color(0xFF1F162D), Color(0xFF3A1F3D), Color(0xFF221626)],
-    };
-
     final wallPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: skyColors,
+        colors: config.skyColors,
       ).createShader(Rect.fromLTWH(0, 0, size.x, KurokazeGame.floorY));
     canvas.drawRect(Rect.fromLTWH(0, 0, size.x, KurokazeGame.floorY), wallPaint);
 
-    // Moon / lantern glow
+    // Moon / celestial glow
     final moonCenter = const Offset(660, 92);
     canvas.drawCircle(
       moonCenter,
@@ -795,14 +1030,97 @@ class _FortressBackdrop extends PositionComponent {
       Paint()..color = const Color(0xFFF4D35E).withValues(alpha: 0.85),
     );
 
-    // Shoji pillars & beams
-    final pillarPaint = Paint()..color = const Color(0xFF150E1B);
-    for (double x = 80; x < size.x; x += 180) {
-      canvas.drawRect(Rect.fromLTWH(x, 0, 18, KurokazeGame.floorY), pillarPaint);
+    // Stage-distinct architectural motifs
+    switch (config.stage) {
+      case 1:
+        // Cliffside Torii Gate silhouette
+        final toriiPaint = Paint()..color = const Color(0xFF4A1922);
+        canvas.drawRect(const Rect.fromLTWH(340, 120, 18, 220), toriiPaint);
+        canvas.drawRect(const Rect.fromLTWH(462, 120, 18, 220), toriiPaint);
+        canvas.drawRect(const Rect.fromLTWH(310, 114, 200, 16), toriiPaint);
+        canvas.drawRect(const Rect.fromLTWH(328, 148, 164, 11), toriiPaint);
+      case 2:
+        // Bamboo Courtyard stalks
+        final bambooPaint = Paint()..color = const Color(0xFF153029);
+        for (double x = 40; x < size.x; x += 68) {
+          canvas.drawRect(
+            Rect.fromLTWH(x, 0, 10, KurokazeGame.floorY),
+            bambooPaint,
+          );
+          for (double y = 50; y < KurokazeGame.floorY; y += 54) {
+            canvas.drawLine(
+              Offset(x, y),
+              Offset(x + 10, y),
+              Paint()
+                ..color = const Color(0xFF2D6A4F)
+                ..strokeWidth = 2,
+            );
+          }
+        }
+      case 3:
+        // Lantern Dojo rafters & glowing hanging lanterns
+        final pillarPaint = Paint()..color = const Color(0xFF150E1B);
+        for (double x = 80; x < size.x; x += 180) {
+          canvas.drawRect(
+            Rect.fromLTWH(x, 0, 16, KurokazeGame.floorY),
+            pillarPaint,
+          );
+        }
+        for (double x = 170; x < size.x; x += 180) {
+          canvas.drawLine(
+            Offset(x, 14),
+            Offset(x, 62),
+            Paint()
+              ..color = Colors.white24
+              ..strokeWidth = 1.5,
+          );
+          canvas.drawCircle(
+            Offset(x, 76),
+            28,
+            Paint()..color = const Color(0xFFF4A261).withValues(alpha: 0.18),
+          );
+          canvas.drawOval(
+            Rect.fromCenter(center: Offset(x, 76), width: 22, height: 28),
+            Paint()..color = const Color(0xFFF4A261).withValues(alpha: 0.85),
+          );
+        }
+      case 4:
+        // Watchtower stone crenellations
+        final stonePaint = Paint()..color = const Color(0xFF1A202C);
+        canvas.drawRect(
+          Rect.fromLTWH(0, KurokazeGame.floorY - 76, size.x, 76),
+          stonePaint,
+        );
+        for (double x = 0; x < size.x; x += 72) {
+          canvas.drawRect(
+            Rect.fromLTWH(x, KurokazeGame.floorY - 104, 40, 28),
+            stonePaint,
+          );
+        }
+      default:
+        // Throne Room banners & braziers
+        final pillarPaint = Paint()..color = const Color(0xFF190A12);
+        for (double x = 70; x < size.x; x += 170) {
+          canvas.drawRect(
+            Rect.fromLTWH(x, 0, 20, KurokazeGame.floorY),
+            pillarPaint,
+          );
+        }
+        final bannerPaint = Paint()..color = const Color(0xFF780000);
+        final crestPaint = Paint()..color = const Color(0xFFFFB703);
+        for (double x = 145; x < size.x - 100; x += 170) {
+          canvas.drawRect(Rect.fromLTWH(x, 14, 34, 150), bannerPaint);
+          canvas.drawCircle(Offset(x + 17, 74), 9, crestPaint);
+        }
     }
-    canvas.drawRect(Rect.fromLTWH(0, 0, size.x, 14), pillarPaint);
 
-    // Tatami / stone floor
+    // Top fortress beam
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.x, 14),
+      Paint()..color = const Color(0xFF150E1B),
+    );
+
+    // Floor
     canvas.drawRect(
       Rect.fromLTWH(
         0,
@@ -810,13 +1128,13 @@ class _FortressBackdrop extends PositionComponent {
         size.x,
         size.y - KurokazeGame.floorY,
       ),
-      Paint()..color = const Color(0xFF3E2F2B),
+      Paint()..color = config.floorColor,
     );
     canvas.drawLine(
       const Offset(0, KurokazeGame.floorY),
       Offset(size.x, KurokazeGame.floorY),
       Paint()
-        ..color = const Color(0xFF9E2A2B)
+        ..color = config.accentColor
         ..strokeWidth = 3,
     );
   }

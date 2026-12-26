@@ -57,6 +57,7 @@ class _KurokazeScreenState extends State<KurokazeScreen> {
             child: Column(
               children: [
                 _TopHud(game: _game),
+                _PhaseBanner(game: _game),
                 _TutorialBanner(game: _game),
                 Expanded(
                   child: Stack(
@@ -114,10 +115,11 @@ class _TopHud extends StatelessWidget {
                 child: Column(
                   children: [
                     Text(
-                      'STAGE ${state.stage}/${state.totalStages}',
+                      'STAGE ${state.stage}/${state.totalStages} • ${state.stageName}',
                       style: const TextStyle(
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
+                        letterSpacing: 1.3,
                         color: Color(0xFFF4D35E),
                       ),
                     ),
@@ -139,7 +141,7 @@ class _TopHud extends StatelessWidget {
               ),
               Expanded(
                 child: _FighterVitals(
-                  label: state.stage == state.totalStages ? 'WARLORD' : 'GUARD',
+                  label: state.enemyName,
                   healthValue: state.enemyHealth / state.enemyMaxHealth,
                   postureValue: state.enemyPosture / state.enemyMaxPosture,
                   healthColor: const Color(0xFF4CC9F0),
@@ -147,6 +149,47 @@ class _TopHud extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PhaseBanner extends StatelessWidget {
+  const _PhaseBanner({required this.game});
+
+  final KurokazeGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<KurokazeHudState>(
+      valueListenable: game.hudState,
+      builder: (context, state, _) {
+        final prompt = state.phasePrompt;
+        if (prompt == null) return const SizedBox.shrink();
+        final isDanger = prompt.contains('HAWK') || prompt.contains('PORTCULLIS');
+        final accent = isDanger
+            ? const Color(0xFFE63946)
+            : const Color(0xFF52B788);
+        return Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: accent.withValues(alpha: 0.85)),
+            ),
+            child: Text(
+              prompt,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.0,
+                color: accent,
+              ),
+            ),
           ),
         );
       },

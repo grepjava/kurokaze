@@ -32,6 +32,11 @@ class FighterComponent extends PositionComponent {
     required Vector2 position,
     this.maxHealth = 100,
     this.maxPosture = 100,
+    this.reachBonus = 0,
+    this.speedMultiplier = 1.0,
+    this.damageMultiplier = 1.0,
+    this.hasSpear = false,
+    this.isArmored = false,
   }) : health = maxHealth,
        posture = maxPosture,
        super(
@@ -45,6 +50,10 @@ class FighterComponent extends PositionComponent {
   final Color beltColor;
   final double maxHealth;
   final double maxPosture;
+  final double reachBonus;
+  final double speedMultiplier;
+  final bool hasSpear;
+  final bool isArmored;
 
   double health;
   double posture;
@@ -60,7 +69,7 @@ class FighterComponent extends PositionComponent {
   double _guardElapsed = 0;
   double _animTime = 0;
   double _hitFlashTimer = 0;
-  double damageMultiplier = 1.0;
+  double damageMultiplier;
 
   static const double parryWindowSeconds = 0.20;
 
@@ -252,12 +261,14 @@ class FighterComponent extends PositionComponent {
     return isCounter ? HitOutcome.counterHit : HitOutcome.hit;
   }
 
-  double get attackReach => switch (action) {
-    FighterAction.kick => 80,
-    FighterAction.sweep => 72,
-    FighterAction.flyingKick => 86,
-    _ => 62,
-  };
+  double get attackReach =>
+      (switch (action) {
+        FighterAction.kick => 80.0,
+        FighterAction.sweep => 72.0,
+        FighterAction.flyingKick => 86.0,
+        _ => 62.0,
+      }) +
+      reachBonus;
 
   double get attackDamage =>
       (switch (action) {
@@ -327,7 +338,8 @@ class FighterComponent extends PositionComponent {
     }
 
     if (moveDirection != 0) {
-      final speed = stance == FighterStance.running ? 245.0 : 128.0;
+      final speed =
+          (stance == FighterStance.running ? 245.0 : 128.0) * speedMultiplier;
       position.x += moveDirection * speed * dt;
       action = FighterAction.moving;
     } else {
@@ -512,6 +524,48 @@ class FighterComponent extends PositionComponent {
       Rect.fromLTWH(12 + lean * 0.4, size.y - 50 + torsoDrop, 30, 7),
       beltPaint,
     );
+
+    // Armored shoulder pauldrons & chest trim for Brute / Warlord
+    if (isArmored) {
+      final armorPaint = Paint()..color = beltColor.withValues(alpha: 0.85);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(8 + lean * 0.4, size.y - 86 + torsoDrop, 14, 10),
+          const Radius.circular(3),
+        ),
+        armorPaint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(32 + lean * 0.4, size.y - 86 + torsoDrop, 14, 10),
+          const Radius.circular(3),
+        ),
+        armorPaint,
+      );
+    }
+
+    // Spear shaft & blade for Spearman archetype
+    if (hasSpear) {
+      final thrusting =
+          (action == FighterAction.punch || action == FighterAction.kick) &&
+          !isInWindup;
+      final spearY = size.y - 70 + torsoDrop;
+      final startX = thrusting ? 18.0 : 4.0;
+      final endX = thrusting ? 96.0 : 66.0;
+      canvas.drawLine(
+        Offset(startX, spearY),
+        Offset(endX, spearY),
+        Paint()
+          ..color = const Color(0xFF8D6E63)
+          ..strokeWidth = 3.5,
+      );
+      final tip = Path()
+        ..moveTo(endX, spearY - 4)
+        ..lineTo(endX + 12, spearY)
+        ..lineTo(endX, spearY + 4)
+        ..close();
+      canvas.drawPath(tip, Paint()..color = const Color(0xFFE0E6ED));
+    }
 
     // Head + Flowing Headband
     final headCenter = Offset(28 + lean * 0.85, size.y - 96 + torsoDrop);
