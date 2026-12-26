@@ -821,8 +821,8 @@ class KurokazeGame extends FlameGame with KeyboardEvents {
     final dirToPlayer = player.position.x < enemy.position.x ? -1.0 : 1.0;
 
     // Archetype-tuned spacing
-    final idealMax = _stageConfig.isSpearman ? 102.0 : 78.0;
-    final idealMin = _stageConfig.isSpearman ? 66.0 : 44.0;
+    final idealMax = _stageConfig.isSpearman ? 90.0 : 74.0;
+    final idealMin = _stageConfig.isSpearman ? 58.0 : 44.0;
 
     // Raise guard when player telegraphs an attack
     if (player.isInWindup &&

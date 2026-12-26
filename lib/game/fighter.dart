@@ -291,10 +291,10 @@ class FighterComponent extends PositionComponent {
 
   double get attackReach =>
       (switch (action) {
-        FighterAction.kick => 80.0 + kickReachBonus,
-        FighterAction.sweep => 72.0,
-        FighterAction.flyingKick => 86.0 + kickReachBonus,
-        _ => 62.0,
+        FighterAction.kick => (isPlayer ? 92.0 : 78.0) + kickReachBonus,
+        FighterAction.sweep => isPlayer ? 84.0 : 72.0,
+        FighterAction.flyingKick => (isPlayer ? 98.0 : 84.0) + kickReachBonus,
+        _ => isPlayer ? 78.0 : 66.0,
       }) +
       reachBonus;
 
